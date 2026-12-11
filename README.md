@@ -22,6 +22,27 @@ Composable, reusable QC **surfaces** + project **tiers** for the Vulcn platform.
 
 Merge gate: all deterministic surfaces green AND no specialist blocker; LLM/vision verdicts advisory until calibrated against a human gold set.
 
+## The floor
+
+The floor is `FLOOR_WEB_SURFACES` at `FLOOR_TIER` (both exported from `src/tiers`): the registerable web surfaces of tier 0, derived from the tier model rather than listed again — `web-smoke` + `hygiene` today. A test holds every floor surface to blocking, deterministic and registerable.
+
+A site runs the floor by calling the reusable workflow with exactly one source:
+
+- `base_url` — a deployed or preview address; or
+- `serve_dir`, with an optional `build` — a directory built on the runner (from the repository root) and served on its loopback address, `127.0.0.1`.
+
+Setting neither or both fails the job before any surface runs. A site's own gates stay on top of the floor; the floor never replaces them. A surface joins the floor only in its own pull request, justified by a count of misses or by an existing check in two or more sites.
+
+```yaml
+jobs:
+  quality:
+    uses: VulcnForge/vulcn-quality/.github/workflows/quality.yml@vX.Y.Z
+    with:
+      tier: 0
+      build: npm run build
+      serve_dir: dist
+```
+
 ## Use
 
 A consuming repo adds a thin Playwright spec that imports a surface and feeds it the project's routes:

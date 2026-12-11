@@ -32,6 +32,17 @@ re-verifies every active row against the LIVE consumer (reusable-path or
 package-manifest reference) and auto-PRs broken rows back to `unconsumed`
 (VLCN-641) — a row you flip to active gets machine-checked from then on.
 
+## The floor
+
+The floor is `FLOOR_WEB_SURFACES` at `FLOOR_TIER` in `src/tiers/index.ts`, derived from
+`TIER_SURFACES` and `REGISTERABLE_WEB_SURFACES` (never listed again). A site
+runs it through `quality.yml` with `base_url` (a preview address) or with
+`serve_dir` and an optional `build` (a directory built on the runner and
+served on its loopback address), exactly one of the two. A site's own gates
+stay on top of the floor and are never replaced by it. A surface joins the
+floor only in its own pull request, justified by a count of misses or by an
+existing check in two or more sites.
+
 ## Conventions that bite
 
 - **Consumption pin is the git TAG** (`github:VulcnForge/vulcn-quality#vX.Y.Z`),
