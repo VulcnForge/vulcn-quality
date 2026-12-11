@@ -87,6 +87,18 @@ function stepRunBody(prefix: string): string {
 const VALIDATE = "Validate web surface source";
 const SERVE = "Build and serve serve_dir";
 
+describe("quality.yml top-level keys", () => {
+  // GitHub's workflow parser rejects a duplicated mapping key, so a repeated
+  // top-level key breaks the workflow for every caller (PR #30 review).
+  it("declares each top-level key exactly once", () => {
+    const keys = LINES.map((l) => /^([A-Za-z_][\w-]*):/.exec(l)?.[1]).filter(
+      (k): k is string => k !== undefined,
+    );
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+    expect(keys).toContain("name");
+  });
+});
+
 describe("quality.yml inputs", () => {
   it("adds `build` as a string input defaulting to \"\"", () => {
     const block = inputBlock("build");
