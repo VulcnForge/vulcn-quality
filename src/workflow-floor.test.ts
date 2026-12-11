@@ -143,7 +143,7 @@ describe("exactly-one-source validation step", () => {
     ["both set", { BASE_URL: "https://preview.example.com", SERVE_DIR: "dist" }, 1],
   ];
 
-  it.each(cases)("%s exits %i", (_label, env, expected) => {
+  it.each(cases)("%s (env %o) exits %i", (_label, env, expected) => {
     expect(body.length).toBeGreaterThan(0);
     const run = spawnSync("bash", ["-c", body], {
       env: { PATH: process.env.PATH ?? "", ...env },
