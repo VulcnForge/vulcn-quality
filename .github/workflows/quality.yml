@@ -57,7 +57,13 @@ permissions:
 jobs:
   web-surfaces:
     name: quality tier-${{ inputs.tier }} (web surfaces)
-    runs-on: ubuntu-latest
+    # Pinned to a named image, not ubuntu-latest: ubuntu-latest moved to
+    # Ubuntu 26.04 (first seen in this workflow's runs on 22 Nov 2026; GitHub
+    # rolled the label over gradually) and Playwright could not install
+    # chromium there ("Playwright does not support chromium on
+    # ubuntu26.04-x64"). The pin moves when a Playwright release installs on
+    # the newer image, shown on a branch first.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
