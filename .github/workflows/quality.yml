@@ -1,7 +1,9 @@
 # quality — reusable tier gate for any Vulcn project plane (VLCN-595).
 #
 # The CI half of the one-line tier opt-in. A consumer adopts a tier with one
-# caller block in its own repo:
+# caller block in its own repo, naming exactly one source for the web surfaces:
+# a deployed address (`base_url`), or a directory the caller builds on the
+# runner (`serve_dir`, with an optional `build`), served on 127.0.0.1.
 #
 #   # .github/workflows/quality.yml (in the CONSUMING repo)
 #   name: quality
@@ -12,6 +14,9 @@
 #       with:
 #         tier: 0
 #         base_url: https://staging.example.com
+#         # — or, instead of base_url —
+#         # build: npm run build
+#         # serve_dir: dist
 #
 # The consumer ships ONE spec (e.g. quality/tier.spec.ts) that calls
 # registerTier({ tier: Number(process.env.QUALITY_TIER), baseUrl: process.env.BASE_URL!, routes: [...] }).
@@ -31,9 +36,18 @@ on:
         type: number
         default: 0
       base_url:
-        description: "Base URL the web surfaces run against (e.g. a deploy preview)."
+        description: "Base URL the web surfaces run against (e.g. a deploy preview). Set exactly one of base_url and serve_dir."
         type: string
-        required: true
+        required: false
+        default: ""
+      serve_dir:
+        description: "Directory (relative to the repository root) served on 127.0.0.1 for the web surfaces. Set exactly one of base_url and serve_dir."
+        type: string
+        default: ""
+      build:
+        description: "Command run from the repository root before serve_dir is served (e.g. npm run build). Used only with serve_dir."
+        type: string
+        default: ""
       node_version:
         description: "Node version for setup-node."
         type: string
@@ -71,14 +85,30 @@ jobs:
     # Inputs reach `run:` steps via env (not `${{ }}` interpolation) so a value
     # can never be spliced into the shell command — avoids the script-injection
     # shape even though workflow_call inputs come from the trusted caller.
+    # BASE_URL is not set at job level: the tier step sets it from the one
+    # source the caller named (a job-level value would compete with the one the
+    # serve step writes to $GITHUB_ENV).
     env:
-      BASE_URL: ${{ inputs.base_url }}
       QUALITY_TIER: ${{ inputs.tier }}
       INSTALL_CMD: ${{ inputs.install }}
       SPEC_DIR: ${{ inputs.spec_dir }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate web surface source (exactly one of base_url and serve_dir)
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          SERVE_DIR: ${{ inputs.serve_dir }}
+        run: |
+          if [ -n "$BASE_URL" ] && [ -n "$SERVE_DIR" ]; then
+            echo "::error::set exactly one of base_url and serve_dir, not both"
+            exit 1
+          fi
+          if [ -z "$BASE_URL" ] && [ -z "$SERVE_DIR" ]; then
+            echo "::error::set exactly one of base_url and serve_dir (neither is set)"
+            exit 1
+          fi
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -94,10 +124,44 @@ jobs:
       - name: Install Playwright browser (chromium)
         run: npx playwright install --with-deps chromium
 
+      - name: Build and serve serve_dir on 127.0.0.1
+        if: inputs.serve_dir != ''
+        # From the repository root, not working_directory: serve_dir and build
+        # are named relative to the root. The server binds loopback only and
+        # outlives this step (nohup + &); the job's cleanup ends it.
+        working-directory: ${{ github.workspace }}
+        env:
+          BUILD_CMD: ${{ inputs.build }}
+          SERVE_DIR: ${{ inputs.serve_dir }}
+          SERVE_PORT: "4317"
+        run: |
+          if [ -n "$BUILD_CMD" ]; then
+            $BUILD_CMD
+          fi
+          if [ ! -d "$SERVE_DIR" ]; then
+            echo "::error::serve_dir '$SERVE_DIR' is not a directory after the build"
+            exit 1
+          fi
+          nohup python3 -m http.server "$SERVE_PORT" --bind 127.0.0.1 --directory "$SERVE_DIR" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null "http://127.0.0.1:${SERVE_PORT}/"; then
+              echo "serving $SERVE_DIR on http://127.0.0.1:${SERVE_PORT}"
+              echo "BASE_URL=http://127.0.0.1:${SERVE_PORT}" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the server for serve_dir never answered http://127.0.0.1:${SERVE_PORT}/ with a success status"
+          cat "$RUNNER_TEMP/serve.log"
+          exit 1
+
       - name: Run tier surfaces
         # NODE_OPTIONS tsx: Node refuses to strip types under node_modules
         # ("Stripping types is currently unsupported...") — first-consumer
         # finding, VLCN-602. Durable dist-shipping fix tracked separately.
+        # BASE_URL: the served address the serve step wrote to $GITHUB_ENV
+        # when serve_dir is set, the base_url input otherwise.
         env:
           NODE_OPTIONS: "--import tsx"
+          BASE_URL: ${{ inputs.serve_dir != '' && env.BASE_URL || inputs.base_url }}
         run: npx playwright test "$SPEC_DIR"

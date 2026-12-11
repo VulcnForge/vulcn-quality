@@ -1,6 +1,6 @@
 {
   "name": "@vulcn/quality",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Vulcn quality plane \u2014 composable, reusable QC surfaces + project tiers. Consumed at arm's length by any Vulcn project plane.",
   "type": "module",
