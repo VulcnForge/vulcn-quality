@@ -25,21 +25,6 @@
 # job; visual/perf (nightly) + fan-out-review (tier 2) land with VLCN-600/601.
 
 name: quality
-#   on: [pull_request]
-#   jobs:
-#     quality:
-#       uses: VulcnForge/vulcn-quality/.github/workflows/quality.yml@main
-#       with:
-#         tier: 0
-#         base_url: https://staging.example.com
-#
-# The consumer ships ONE spec (e.g. quality/tier.spec.ts) that calls
-# registerTier({ tier: Number(process.env.QUALITY_TIER), baseUrl: process.env.BASE_URL!, routes: [...] }).
-# This workflow runs the BUILT deterministic web surfaces (web-smoke + hygiene at
-# tier 0; + a11y at tier 1). worker-contract runs in the consumer's own vitest
-# job; visual/perf (nightly) + fan-out-review (tier 2) land with VLCN-600/601.
-
-name: quality
 
 on:
   workflow_call:
