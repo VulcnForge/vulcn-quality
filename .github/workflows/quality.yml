@@ -45,7 +45,7 @@ on:
         type: string
         default: ""
       build:
-        description: "Command run from the repository root before serve_dir is served (e.g. npm run build). Used only with serve_dir."
+        description: "One simple command (e.g. npm run build), run without a shell: &&, pipes and quoting do not work and a glob character can expand, so a compound build belongs in a package script. Run from the repository root before serve_dir is served. Used only with serve_dir."
         type: string
         default: ""
       node_version:
@@ -129,6 +129,8 @@ jobs:
         # From the repository root, not working_directory: serve_dir and build
         # are named relative to the root. The server binds loopback only and
         # outlives this step (nohup + &); the job's cleanup ends it.
+        # $BUILD_CMD is word-split on purpose and never passed to a shell
+        # interpreter: build is one simple command, run as its words.
         working-directory: ${{ github.workspace }}
         env:
           BUILD_CMD: ${{ inputs.build }}
