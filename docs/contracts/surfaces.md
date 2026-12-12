@@ -27,11 +27,11 @@ the consuming repo + workflow BEFORE building. Don't manufacture surfaces.
 `manifold-eval`'s node profile): it still blocks a surface without its three
 files and its package export, and it fails if a `surfaces.registry.json` is
 added back to this public repository. The consumer registry is kept in the
-private vulcn-manifold repository, not here. Nightly, vulcn-manifold's nightly
-verifier reads the registry, re-checks each active row against the LIVE
-consumer (reusable-path or package-manifest reference), auto-PRs broken rows
-back to `unconsumed` (VLCN-641), and reports a surface of this repository that
-has no row. The coverage this repository's test held at merge is now read
+private vulcn-manifold repository, not here. Every night,
+vulcn-manifold's nightly verifier reads the registry, re-checks each active row
+against the LIVE consumer (reusable-path or package-manifest reference),
+auto-PRs broken rows back to `unconsumed` (VLCN-641), and reports a surface of
+this repository that has no row. The coverage this repository's test held at merge is now read
 nightly there.
 
 ## The floor
