@@ -18,8 +18,8 @@ describe("web-smoke checks", () => {
   });
 
   it("missingMarkers returns only absent substrings", () => {
-    expect(missingMarkers("<h1>Aexodus</h1>", ["Aexodus"])).toEqual([]);
-    expect(missingMarkers("<h1>Aexodus</h1>", ["Aexodus", "Deals"])).toEqual(["Deals"]);
+    expect(missingMarkers("<h1>Example</h1>", ["Example"])).toEqual([]);
+    expect(missingMarkers("<h1>Example</h1>", ["Example", "Deals"])).toEqual(["Deals"]);
     expect(missingMarkers("anything", undefined)).toEqual([]);
   });
 });

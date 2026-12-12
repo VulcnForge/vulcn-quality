@@ -1,6 +1,6 @@
 # vulcn-quality
 
-Composable, reusable QC **surfaces** + project **tiers** for the Vulcn platform. A project plane (Aexodus, BaseTwo, enex, +N) composes its quality gate from the same shared surfaces at a tier set by criticality — not bespoke per project. Services-bucket sibling of `vulcn-render` (a shared library consumed at arm's length).
+Composable, reusable QC **surfaces** + project **tiers** for the Vulcn platform. A project plane composes its quality gate from the same shared surfaces at a tier set by its criticality — not bespoke per project. Services-bucket sibling of `vulcn-render` (a shared library consumed at arm's length).
 
 ## Surfaces
 
@@ -52,7 +52,7 @@ import { registerWebSmoke } from "@vulcn/quality/surfaces/web-smoke";
 
 registerWebSmoke({
   baseUrl: process.env.BASE_URL!,
-  routes: [{ path: "/", mustContain: ["Aexodus"] }],
+  routes: [{ path: "/", mustContain: ["Example"] }],
 });
 ```
 
@@ -68,7 +68,7 @@ import { registerTier } from "@vulcn/quality/runner";
 registerTier({
   tier: Number(process.env.QUALITY_TIER ?? 0),
   baseUrl: process.env.BASE_URL!,
-  routes: [{ path: "/", mustContain: ["Aexodus"] }],
+  routes: [{ path: "/", mustContain: ["Example"] }],
 });
 ```
 
@@ -141,6 +141,6 @@ const { decision, blockers, advisories } = reviewOutcome(seatResults);
 // findings stay advisory unless { calibrated: ["brand-visual"] } is passed.
 ```
 
-Status: v0.3 — all seven surfaces shipped: `web-smoke` + `hygiene` + `worker-contract` + `a11y` (pre-merge) + `visual` + `perf` (nightly) + `fan-out-review` (Tier 2), the tier model, `registerTier` / `registerNightly`, and the reusable `quality.yml` + `quality-nightly.yml` workflows. Project adoption (Aexodus Tier 0, enex Tier 2) is tracked on the `vulcn-quality` Linear project.
+Status: v0.3 — all seven surfaces shipped: `web-smoke` + `hygiene` + `worker-contract` + `a11y` (pre-merge) + `visual` + `perf` (nightly) + `fan-out-review` (Tier 2), the tier model, `registerTier` / `registerNightly`, and the reusable `quality.yml` + `quality-nightly.yml` workflows. Project adoption is tracked on the `vulcn-quality` Linear project.
 
 Canonical scope + decisions: Forum architecture doc `b96b17c1`.

@@ -8,12 +8,13 @@ CLAUDE.md §Naming covers identifiers; this doc covers the artifact contract.
 ## The artifact class
 
 A surface is one folder under `src/surfaces/<name>/` (exemplars: `hygiene`,
-`web-smoke`, `worker-contract`) plus its registry row and consumption story:
+`web-smoke`, `worker-contract`) plus its consumer registration and consumption
+story:
 
 | Piece            | Where                          | Rule                                                          |
 | ---------------- | ------------------------------ | -------------------------------------------------------------- |
 | Surface module   | `src/surfaces/<name>/`         | composable; no hidden cross-surface imports                    |
-| Registry row     | `surfaces.registry.json` (root)| REQUIRED in the same PR — `status: "active"` only with a VERIFIED consumer (fetch the consuming workflow; never invent one); `"unconsumed"` is the honest empty state |
+| Registry row     | vulcn-manifold (private)       | REQUIRED, added by its own PR there — the consumer registry is kept in the private vulcn-manifold repository, not here; `status: "active"` only with a VERIFIED consumer (fetch the consuming workflow; never invent one); `"unconsumed"` is the honest empty state |
 | Tier wiring      | `src/tiers/`                   | where the surface composes into tier presets                   |
 | Consumer surface | consumer repo's CI             | reusable mode (`workflows/quality.yml` workflow_call) or package mode (`@vulcn/quality` git-dep pinned to a TAG) |
 
@@ -22,15 +23,16 @@ the consuming repo + workflow BEFORE building. Don't manufacture surfaces.
 
 ## Enforcing CI (what makes this contract real)
 
-`src/surface-parity.test.ts` is the gate (blocking, under `manifold-eval`'s
-node profile): every `src/surfaces/*` has a registry row with valid shape
-(`status ∈ {active, unconsumed}`; active requires `consumer_repo` +
-`consumer_workflow`; unconsumed requires null consumers), and it
-console.warns unconsumed surfaces (warn-tier — consumer resolution never
-blocks this repo's CI). Nightly, vulcn-manifold's `registry-verify.yml`
-re-verifies every active row against the LIVE consumer (reusable-path or
-package-manifest reference) and auto-PRs broken rows back to `unconsumed`
-(VLCN-641) — a row you flip to active gets machine-checked from then on.
+`src/surface-parity.test.ts` is the gate here (blocking, under
+`manifold-eval`'s node profile): it still blocks a surface without its three
+files and its package export, and it fails if a `surfaces.registry.json` is
+added back to this public repository. The consumer registry is kept in the
+private vulcn-manifold repository, not here. Nightly, vulcn-manifold's nightly
+verifier reads the registry, re-checks each active row against the LIVE
+consumer (reusable-path or package-manifest reference), auto-PRs broken rows
+back to `unconsumed` (VLCN-641), and reports a surface of this repository that
+has no row. The coverage this repository's test held at merge is now read
+nightly there.
 
 ## The floor
 
@@ -59,7 +61,8 @@ existing check in two or more sites.
 
 1. Slug via `~/projects/vulcn/manifold/bin/next-slug.sh` → branch
    `WO-YYYY-MM-DD-NNN/<kebab-slug>`.
-2. Author surface + registry row (+ tier wiring) in one PR. Pre-push:
+2. Author surface (+ tier wiring) in one PR here; add its registry row in
+   vulcn-manifold by its own PR there. Pre-push:
    `npm run lint && npm run typecheck && npm test` (parity test must pass).
 3. PR → `manifold-eval` green → trio verdict → self-merge on green.
 4. Live pass: the consumer's workflow RUNNING the surface (or resolving the

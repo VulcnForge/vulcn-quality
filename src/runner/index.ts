@@ -37,7 +37,7 @@ export interface TierRunConfig {
  * registerTier({
  *   tier: Number(process.env.QUALITY_TIER ?? 0),
  *   baseUrl: process.env.BASE_URL!,
- *   routes: [{ path: "/", mustContain: ["Aexodus"] }],
+ *   routes: [{ path: "/", mustContain: ["Example"] }],
  * });
  * ```
  */

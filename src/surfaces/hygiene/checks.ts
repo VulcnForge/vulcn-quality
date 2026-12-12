@@ -1,6 +1,6 @@
 /**
  * hygiene — pure check logic (no Playwright import, so it unit-tests without a
- * browser). Extracted from the Aexodus smoke spec's console-error filtering.
+ * browser). Extracted from a consumer's smoke spec's console-error filtering.
  * Targets how a republished site silently rots. Registration lives in ./index.ts.
  */
 
