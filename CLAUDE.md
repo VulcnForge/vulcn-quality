@@ -10,8 +10,8 @@
 ## What this repo is
 
 Quality plane — composable, reusable QC **surfaces** + project **tiers**. A project
-plane (Aexodus, BaseTwo, enex, +N) composes its quality gate from these shared
-surfaces at a tier set by criticality, instead of bespoke per-project QC.
+plane composes its quality gate from these shared surfaces at a tier set by its
+criticality, instead of bespoke per-project QC.
 
 - **Surfaces** (`src/surfaces/<name>/`): `web-smoke`, `hygiene`, `worker-contract`,
   `a11y` (pre-merge, blocking) · `visual`, `perf` (nightly, report-only) ·
@@ -38,17 +38,22 @@ gate-with-nothing-to-gate lesson: a `module-contract` surface was built here
 (PR #6) and reverted the next morning (PR #7) because its real home
 was the host repo's CI — quality had nothing to run it against.
 
-- `surfaces.registry.json` (repo root) is the registration manifest: one row per
-  surface — `{surface, consumer_repo, consumer_workflow, status}`. `status:
-  "active"` requires a VERIFIED consumer (fetch the consuming workflow, e.g.
-  `gh api repos/<owner>/<repo>/contents/<workflow>` — never invent one);
+- The consumer registry is kept in the private vulcn-manifold repository, not
+  here: this repository is public (VLCN-602) and names no consumer. It holds one
+  row per surface — `{surface, consumer_repo, consumer_workflow, status}`.
+  `status: "active"` requires a VERIFIED consumer (fetch the consuming workflow,
+  e.g. `gh api repos/<owner>/<repo>/contents/<workflow>` — never invent one);
   `status: "unconsumed"` is the honest empty state.
-- `src/surface-parity.test.ts` enforces registry coverage + row shape
-  (blocking) and prints unconsumed surfaces via `console.warn` (warn-tier —
-  consumer RESOLUTION never blocks this repo's CI; VLCN-631).
-- Before building a new surface: name the consuming repo + workflow FIRST, add
-  the registry row in the same PR. If you cannot name a consumer, the surface
-  belongs in the host repo, not here.
+- Before building a new surface: name the consuming repo + workflow FIRST; its
+  row is added to the registry in vulcn-manifold by its own pull request. If you
+  cannot name a consumer, the surface belongs in the host repo, not here.
+- vulcn-manifold's nightly verifier reads the registry, re-checks each active
+  row against the live consumer, and reports a surface of this repository that
+  has no row. The coverage this repository's test held at merge is now read
+  nightly there.
+- `src/surface-parity.test.ts` still blocks a surface without its three files
+  and its package export, and fails if a `surfaces.registry.json` is added back
+  here.
 
 ## Ship loop
 
@@ -88,7 +93,7 @@ Surface convention (enforced by `src/surface-parity.test.ts`):
 | Export entry      | `package.json` `exports`: `"./surfaces/<name>": "./src/surfaces/<name>/index.ts"` |
 | Registration fn   | `register<PascalName>` for Playwright surfaces (e.g. `registerWebSmoke`) |
 | Tier membership   | add to the `Surface` union + `TIER_SURFACES` in `src/tiers/index.ts`; wire `src/runner/checks.ts` `REGISTERABLE_*` only when the runner composes it |
-| Consumer registry | row in `surfaces.registry.json` (same PR — see doctrine P2.7 above)    |
+| Consumer registry | row in the registry kept in vulcn-manifold, added by its own PR there (see doctrine P2.7 above) |
 
 Non-code artifacts:
 
@@ -137,7 +142,8 @@ git checkout -b "$SLUG/<kebab-description>"
 ## Bounded context
 
 Quality does: define reusable QC surfaces (pure checks + registration fns), the
-tier model, the reusable consumer workflows, and the consumer registry.
+tier model, and the reusable consumer workflows. The consumer registry is kept
+in the private vulcn-manifold repository, not here.
 
 Quality does NOT: run browsers or consumer suites in its own CI; gate consumer
 repos from here (consumers call the reusable workflows from their own CI); host
@@ -150,8 +156,8 @@ versa).
 ## Read also
 
 - **`docs/contracts/surfaces.md`** — how a surface ships HERE (file set,
-  registry-row requirement, surface-parity gate, tag-pin consumption, ship
-  loop). Read before authoring; don't reconstruct from exemplars (VLCN-638).
+  where its consumer is registered, surface-parity gate, tag-pin consumption,
+  ship loop). Read before authoring; don't reconstruct from exemplars (VLCN-638).
 
 - Forum `b96b17c1` — canonical scope + decisions (surfaces, tiers, merge-gate
   semantics)

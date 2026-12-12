@@ -2,8 +2,8 @@
  * worker-contract — the code we own: auth / fail-closed / schema.
  *
  * Runtime-agnostic primitives a Cloudflare Worker (or its vitest-pool-workers
- * contract test) shares instead of reimplementing inline. Extracted from the
- * Aexodus worker, where `constantTimeEqual` / `isEmail` / the fail-closed secret
+ * contract test) shares instead of reimplementing inline. Extracted from
+ * a consumer's worker, where `constantTimeEqual` / `isEmail` / the fail-closed secret
  * check lived per-repo. The security boundary: fail-open is the worst outcome.
  *
  * No `cloudflare:test` / vitest import here, so this unit-tests in plain Node.
