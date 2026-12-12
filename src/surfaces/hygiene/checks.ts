@@ -1,7 +1,8 @@
 /**
  * hygiene — pure check logic (no Playwright import, so it unit-tests without a
- * browser). Extracted from a consumer's smoke spec's console-error filtering.
- * Targets how a republished site silently rots. Registration lives in ./index.ts.
+ * browser). Extracted from the console-error filtering of
+ * a consumer's smoke spec. Targets how a republished site silently rots.
+ * Registration lives in ./index.ts.
  */
 
 /** Console-error substrings that are noise, not regressions (favicon, blocked 3rd-parties, etc.). */
