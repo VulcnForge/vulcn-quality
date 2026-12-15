@@ -122,7 +122,7 @@ describe("manifold-eval format step (executed)", () => {
     [
       "#!/usr/bin/env bash",
       'printf "%s\\n" "$@" >> "$STUB_LOG"',
-      "for a in \"$@\"; do",
+      'for a in "$@"; do',
       '  if [ -f "$a" ] && grep -q UNFORMATTED "$a"; then exit 1; fi',
       "done",
       "exit 0",
