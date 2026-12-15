@@ -1,8 +1,9 @@
 # Vulcn Quality — Agent Context
 
 > **v3 shared library** (services bucket, sibling of `vulcn-render`) — NOT a deployed
-> service. No Supabase, no Edge Functions, **no Deno**: this is an npm/Node repo
-> (vitest + eslint + tsc), so the fleet's deno preflight pin does not apply here.
+> service. No Supabase, no Edge Functions, no Deno runtime: this is an npm/Node
+> repo (vitest + eslint + tsc). Deno is used only by CI's format step, at the
+> fleet's Deno pin copied by hand (see `CI checks`).
 > Canonical scope + decisions: Forum architecture doc `b96b17c1`; build-fidelity
 > doctrine: Forum doc `0db70efc`. This file is agent context for the `quality`
 > repo specifically.
@@ -115,7 +116,10 @@ authority is `gh api .../branches/main/protection`):
   profile** (vulcn-manifold; not consumed by reference — a public repo cannot
   resolve a private-repo action, VLCN-999): branch-shape validation + doctrine
   fidelity checks + `npm ci` + `npm run typecheck` + `npm run lint` +
-  `npm test`. Fast and browser-free by design. The copy drifts from upstream by
+  `npm test`, plus a local format step: `deno fmt --check --no-config` (Deno's
+  formatter at defaults) on the TypeScript and JavaScript files a change adds or
+  edits, at Deno 2.8.2 copied by hand from the fleet manifest in vulcn-manifold
+  (VLCN-3626). Fast and browser-free by design. The copy drifts from upstream by
   design — read the header comment in the workflow before changing it, and do
   NOT re-point it at the private action.
 - **`manifold-review`** — NOT a workflow in this repo; posted to the PR head SHA
