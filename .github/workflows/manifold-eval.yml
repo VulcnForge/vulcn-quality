@@ -47,11 +47,18 @@
 #   <PR-url>`, which posts the `manifold-review` status from the operator's
 #   machine). Accepted drift beats a gate that cannot run.
 #
-# DELTAS FROM THE COPIED ORIGINAL (disclosed, both behaviour-preserving)
+# DELTAS FROM THE COPIED ORIGINAL (disclosed; 1 and 2 are behaviour-preserving)
 #   1. The shared action's caller-configurable command inputs are hardcoded to
 #      this repo's four npm commands — there is exactly one caller.
 #   2. The validator's `branch_class` / `wo_id` / `is_wo_branch` $GITHUB_OUTPUT
 #      block is dropped — nothing in this workflow consumes those outputs.
+#   3. LOCAL ADDITION, not in the copied node profile's three steps: `Setup
+#      Deno` + `Format check (deno fmt, changed TS/JS files)` (VLCN-3626, pick
+#      824: each language's published formatter at default settings, checked
+#      on every change). It runs `deno fmt --check --no-config` on only the
+#      TypeScript and JavaScript files the change adds or edits, and fails
+#      closed when the base ref cannot be fetched. Guarded by
+#      src/style-gate.test.ts.
 #   `shell: bash` is set explicitly on every run step BECAUSE that is what the
 #   composite action gets (`bash --noprofile --norc -eo pipefail {0}`). Omitting
 #   it would silently downgrade to `bash -e {0}` with no pipefail and change the
@@ -194,6 +201,54 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          # Copied by hand from docs/contracts/fleet-manifest.json `deno_version`
+          # in vulcn-manifold, which this public repository cannot read. A pin
+          # move there is ported here by hand.
+          deno-version: "2.8.2"
+
+      # Deno's formatter at default settings on the TypeScript and JavaScript
+      # files this change adds or edits, and no other file (VLCN-3626). Fails
+      # closed when the base ref cannot be fetched.
+      - name: Format check (deno fmt, changed TS/JS files)
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${BASE_REF:-}" ] || ! git fetch --no-tags --depth=1 origin "$BASE_REF"; then
+            echo "::error title=format check::cannot fetch base ref '${BASE_REF:-<empty>}'; failing closed."
+            exit 1
+          fi
+
+          list="$(mktemp)"
+          git diff --name-only --diff-filter=AM -z FETCH_HEAD HEAD > "$list"
+          files=()
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              *.ts | *.tsx | *.mts | *.cts | *.js | *.jsx | *.mjs | *.cjs) files+=("$f") ;;
+            esac
+          done < "$list"
+
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "[format check] no TypeScript or JavaScript file added or edited."
+            exit 0
+          fi
+
+          failed=0
+          for f in "${files[@]}"; do
+            if deno fmt --check --no-config -- "$f"; then
+              echo "[format check] ok: $f"
+            else
+              echo "::error file=${f}::deno fmt would rewrite ${f}; run \`deno fmt --no-config ${f}\`."
+              failed=1
+            fi
+          done
+          exit "$failed"
 
       # Node gate — the shared action's node profile with this repo's commands
       # substituted for its inputs. Sequential and fail-fast under `set -euo
