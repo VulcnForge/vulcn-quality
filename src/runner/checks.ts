@@ -6,8 +6,8 @@
  */
 import {
   REGISTERABLE_WEB_SURFACES,
-  surfacesForTier,
   type Surface,
+  surfacesForTier,
   type Tier,
 } from "../tiers/index";
 
@@ -18,17 +18,4 @@ export { REGISTERABLE_WEB_SURFACES };
 export function webSurfacesForTier(tier: Tier): Surface[] {
   const inTier = new Set(surfacesForTier(tier));
   return REGISTERABLE_WEB_SURFACES.filter((s) => inTier.has(s));
-}
-
-/**
- * Nightly, report-only Playwright surfaces `registerNightly` can wire today.
- * `visual` ships with VLCN-600; `perf` is Lighthouse CI (it runs via @lhci/cli in
- * the nightly workflow, not a Playwright `test()`), so it is intentionally absent.
- */
-export const REGISTERABLE_NIGHTLY_SURFACES: readonly Surface[] = ["visual"];
-
-/** The registerable nightly Playwright surfaces a tier composes, in stable order. */
-export function nightlySurfacesForTier(tier: Tier): Surface[] {
-  const inTier = new Set(surfacesForTier(tier));
-  return REGISTERABLE_NIGHTLY_SURFACES.filter((s) => inTier.has(s));
 }

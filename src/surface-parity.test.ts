@@ -26,14 +26,16 @@ const surfaceDirs = fs
   .map((entry) => entry.name)
   .sort();
 
-const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as {
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+) as {
   exports?: Record<string, string>;
 };
 const exportEntries = pkg.exports ?? {};
 
 describe("surface convention parity", () => {
   it("discovers the surface dirs (a glob bug must not pass vacuously)", () => {
-    expect(surfaceDirs.length).toBeGreaterThanOrEqual(7);
+    expect(surfaceDirs).toEqual(["hygiene", "web-smoke", "worker-contract"]);
   });
 
   for (const surface of surfaceDirs) {

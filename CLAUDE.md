@@ -14,17 +14,16 @@ Quality plane — composable, reusable QC **surfaces** + project **tiers**. A pr
 plane composes its quality gate from these shared surfaces at a tier set by its
 criticality, instead of bespoke per-project QC.
 
-- **Surfaces** (`src/surfaces/<name>/`): `web-smoke`, `hygiene`, `worker-contract`,
-  `a11y` (pre-merge, blocking) · `visual`, `perf` (nightly, report-only) ·
-  `fan-out-review` (Tier 2, advisory until calibrated). Each splits pure logic
+- **Surfaces** (`src/surfaces/<name>/`): `web-smoke`, `hygiene`,
+  `worker-contract` (pre-merge, blocking). Each splits pure logic
   (`checks.ts`, browser-free, unit-tested here) from the consumer-facing API
   (`index.ts`, may register Playwright tests).
 - **Tiers** (`src/tiers/`): 0 low-touch site · 1 customer-facing product · 2
-  platform; cumulative. `BLOCKING_SURFACES` vs `NIGHTLY_SURFACES` is the
-  merge-gate split.
-- **Runner** (`src/runner/`): `registerTier` / `registerNightly` — the one-call
-  consumer-side composition; paired with the reusable `workflow_call` workflows
-  `.github/workflows/quality.yml` + `quality-nightly.yml` that CONSUMER repos call.
+  platform; tiers 1 and 2 compose what tier 0 composes. `BLOCKING_SURFACES`
+  is the merge-gate set.
+- **Runner** (`src/runner/`): `registerTier` — the one-call consumer-side
+  composition; paired with the reusable `workflow_call` workflow
+  `.github/workflows/quality.yml` that CONSUMER repos call.
 
 Consumption is at arm's length: a consumer pins the git dep
 (`"@vulcn/quality": "github:VulcnForge/vulcn-quality#vX.Y.Z"`), imports a surface
@@ -90,7 +89,7 @@ Surface convention (enforced by `src/surface-parity.test.ts`):
 | ----------------- | --------------------------------------------------------------------- |
 | Surface dir       | `src/surfaces/<kebab-name>/`                                          |
 | Required files    | `checks.ts` (pure logic, browser-free) + `index.ts` (public API; may import Playwright — peer dep) + `checks.test.ts` |
-| Optional          | `index.test.ts` when `index.ts` carries its own logic (`fan-out-review`, `perf`) |
+| Optional          | `index.test.ts` when `index.ts` carries its own logic                 |
 | Export entry      | `package.json` `exports`: `"./surfaces/<name>": "./src/surfaces/<name>/index.ts"` |
 | Registration fn   | `register<PascalName>` for Playwright surfaces (e.g. `registerWebSmoke`) |
 | Tier membership   | add to the `Surface` union + `TIER_SURFACES` in `src/tiers/index.ts`; wire `src/runner/checks.ts` `REGISTERABLE_*` only when the runner composes it |
@@ -126,9 +125,9 @@ authority is `gh api .../branches/main/protection`):
   by the vulcn-manifold reviewer trio, started by `trio-launch` (VLCN-1911). Without it
   the merge stays blocked even on green CI.
 
-`.github/workflows/quality.yml` and `quality-nightly.yml` are `workflow_call`
-REUSABLE workflows that CONSUMER repos call from their own CI; they never run on
-this repo's PRs and are not checks here.
+`.github/workflows/quality.yml` is the one `workflow_call` REUSABLE workflow
+that CONSUMER repos call from their own CI; it never runs on this repo's PRs and
+is not a check here.
 
 ## Commands
 
@@ -146,16 +145,14 @@ git checkout -b "$SLUG/<kebab-description>"
 ## Bounded context
 
 Quality does: define reusable QC surfaces (pure checks + registration fns), the
-tier model, and the reusable consumer workflows. The consumer registry is kept
+tier model, and the reusable consumer workflow. The consumer registry is kept
 in the private vulcn-manifold repository, not here.
 
 Quality does NOT: run browsers or consumer suites in its own CI; gate consumer
-repos from here (consumers call the reusable workflows from their own CI); host
+repos from here (consumers call the reusable workflow from their own CI); host
 host-repo-specific gates (P2.7 — that was the `module-contract` mistake);
-deploy anything; own a Supabase schema; replace manifold-review
-(`fan-out-review` is the canonical seat roster + gate semantics that
-manifold-review dispatches — quality imports nothing from manifold and vice
-versa).
+deploy anything; own a Supabase schema; replace manifold-review (quality
+imports nothing from manifold and vice versa).
 
 ## Read also
 
@@ -168,7 +165,7 @@ versa).
 - Forum `0db70efc` — build-fidelity doctrine (P2.7 consumer rule; VLCN-630/631)
 - `~/projects/vulcn/manifold/docs/architecture.md` — platform North Star
   pointer (head-resolving stub; read first for architectural work)
-- `README.md` — consumer-facing usage (tier opt-in, nightly, fan-out-review)
+- `README.md` — consumer-facing usage (tier opt-in, the floor)
 - `~/.claude/projects/-Users-OG-projects/memory/feedback_v3_self_merge_on_green.md`
 - `~/.claude/projects/-Users-OG-projects/memory/feedback_v3_does_not_route_through_omv2_bin_wo.md`
 - `~/.claude/projects/-Users-OG-projects/memory/feedback_post_merge_local_reconcile.md`

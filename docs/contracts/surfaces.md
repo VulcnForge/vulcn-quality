@@ -53,9 +53,8 @@ existing check in two or more sites.
 - **This repo is PUBLIC** (VLCN-602) — no secrets, no client names in
   comments/fixtures; the gate action is fetched via a read-only deploy key
   because public repos can't reference private actions.
-- **Heavy execution lives in CONSUMER CI** via the reusable tier workflows
-  (`workflows/quality.yml`, `quality-nightly.yml` — workflow_call only,
-  never checks here). This repo's own gate stays fast and browser-free.
+- **Heavy execution lives in CONSUMER CI** via the reusable tier workflow
+  (`workflows/quality.yml` — workflow_call only, never a check here). This repo's own gate stays fast and browser-free.
 
 ## Ship loop
 
