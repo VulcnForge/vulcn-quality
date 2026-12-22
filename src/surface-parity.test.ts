@@ -33,7 +33,7 @@ const exportEntries = pkg.exports ?? {};
 
 describe("surface convention parity", () => {
   it("discovers the surface dirs (a glob bug must not pass vacuously)", () => {
-    expect(surfaceDirs.length).toBeGreaterThanOrEqual(7);
+    expect(surfaceDirs).toEqual(["hygiene", "web-smoke", "worker-contract"]);
   });
 
   for (const surface of surfaceDirs) {
