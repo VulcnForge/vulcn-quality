@@ -25,9 +25,12 @@ function runsOnValues(text: string): string[] {
 }
 
 describe("pinned-image matcher", () => {
-  it.each(["ubuntu-latest", "ubuntu-24.04-arm-latest", ""])("rejects %j", (label) => {
-    expect(PINNED_IMAGE.test(label)).toBe(false);
-  });
+  it.each(["ubuntu-latest", "ubuntu-24.04-arm-latest", ""])(
+    "rejects %j",
+    (label) => {
+      expect(PINNED_IMAGE.test(label)).toBe(false);
+    },
+  );
 
   it("accepts ubuntu-24.04", () => {
     expect(PINNED_IMAGE.test("ubuntu-24.04")).toBe(true);
@@ -48,14 +51,18 @@ describe("runsOnValues fails closed on forms it does not parse", () => {
   });
 
   it("reads the plain form exactly", () => {
-    expect(runsOnValues("jobs:\n  a:\n    runs-on: ubuntu-24.04\n")).toEqual(["ubuntu-24.04"]);
+    expect(runsOnValues("jobs:\n  a:\n    runs-on: ubuntu-24.04\n")).toEqual([
+      "ubuntu-24.04",
+    ]);
   });
 });
 
 describe("reusable workflow runner images", () => {
   for (const file of REUSABLE_WORKFLOWS) {
     describe(file, () => {
-      const values = runsOnValues(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+      const values = runsOnValues(
+        fs.readFileSync(path.join(REPO_ROOT, file), "utf8"),
+      );
 
       it("has at least one runs-on (a parse bug must not pass vacuously)", () => {
         expect(values.length).toBeGreaterThanOrEqual(1);

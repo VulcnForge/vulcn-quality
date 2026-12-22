@@ -26,7 +26,9 @@ const surfaceDirs = fs
   .map((entry) => entry.name)
   .sort();
 
-const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as {
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+) as {
   exports?: Record<string, string>;
 };
 const exportEntries = pkg.exports ?? {};

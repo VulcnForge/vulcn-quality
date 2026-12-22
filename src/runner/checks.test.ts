@@ -18,7 +18,9 @@ describe("runner tier composition", () => {
   });
 
   it("web composition never returns a non-Playwright surface", () => {
-    const all = new Set(([0, 1, 2] as const).flatMap((t) => webSurfacesForTier(t)));
+    const all = new Set(
+      ([0, 1, 2] as const).flatMap((t) => webSurfacesForTier(t)),
+    );
     for (const s of all) expect(REGISTERABLE_WEB_SURFACES).toContain(s);
     expect(all.has("worker-contract")).toBe(false);
   });

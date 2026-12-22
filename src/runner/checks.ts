@@ -6,8 +6,8 @@
  */
 import {
   REGISTERABLE_WEB_SURFACES,
-  surfacesForTier,
   type Surface,
+  surfacesForTier,
   type Tier,
 } from "../tiers/index";
 

@@ -28,7 +28,10 @@ export const BLOCKING_SURFACES: ReadonlySet<Surface> = new Set<Surface>([
  * Lives here (re-exported by ../runner/checks) so the floor below can derive
  * from it without an import cycle.
  */
-export const REGISTERABLE_WEB_SURFACES: readonly Surface[] = ["web-smoke", "hygiene"];
+export const REGISTERABLE_WEB_SURFACES: readonly Surface[] = [
+  "web-smoke",
+  "hygiene",
+];
 
 /** The tier whose registerable web surfaces form the floor every site runs. */
 export const FLOOR_TIER: Tier = 0;
@@ -38,9 +41,8 @@ export const FLOOR_TIER: Tier = 0;
  * listed so it cannot drift from the tier model. A site's own gates sit on top
  * of it; a surface joins it only in its own pull request.
  */
-export const FLOOR_WEB_SURFACES: readonly Surface[] = TIER_SURFACES[FLOOR_TIER].filter((s) =>
-  REGISTERABLE_WEB_SURFACES.includes(s),
-);
+export const FLOOR_WEB_SURFACES: readonly Surface[] = TIER_SURFACES[FLOOR_TIER]
+  .filter((s) => REGISTERABLE_WEB_SURFACES.includes(s));
 
 export function surfacesForTier(tier: Tier): readonly Surface[] {
   return TIER_SURFACES[tier];
