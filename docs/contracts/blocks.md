@@ -67,7 +67,7 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    - cron: "23 */6 * * *" # a reading that never ran raises no event
+    - cron: "23 * * * *" # a late release raises no event
   workflow_dispatch:
 permissions:
   actions: read
@@ -208,7 +208,10 @@ stop holds again with no further change.
 
 ## Limits
 
-- The settings name a job by the name GitHub shows for it.
+- A wait is judged when a run reads it, so a late release can show an hour after
+  its wait, and later when GitHub starts the scheduled run late.
+- The settings name a job by the name GitHub shows for it. A release to a second
+  place, such as a rehearsal, needs a job name of its own.
 - It reads the first 100 jobs of a run, those of its re-runs included.
 - It reads the newest 100 runs of a workflow. A product whose last success is
   older than those reads red, and a re-run of a release older than those is not
