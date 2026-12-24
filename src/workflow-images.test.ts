@@ -1,6 +1,6 @@
 /**
- * Reusable-workflow runner images (VLCN-3625) — every `runs-on` in the one
- * reusable consumer workflow names a versioned Ubuntu image, never a floating
+ * Reusable-workflow runner images (VLCN-3625) — every `runs-on` in the
+ * reusable workflows names a versioned Ubuntu image, never a floating
  * label. ubuntu-latest moved to Ubuntu 26.04, where Playwright could not
  * install chromium; a caller cannot set the runner of a job in a called
  * workflow, so the pin lives here and this gate keeps it.
@@ -13,7 +13,10 @@ import { describe, expect, it } from "vitest";
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SRC_DIR, "..");
 
-const REUSABLE_WORKFLOWS = [".github/workflows/quality.yml"] as const;
+const REUSABLE_WORKFLOWS = [
+  ".github/workflows/blocks.yml",
+  ".github/workflows/quality.yml",
+] as const;
 
 const PINNED_IMAGE = /^ubuntu-[0-9]{2}\.[0-9]{2}$/;
 
