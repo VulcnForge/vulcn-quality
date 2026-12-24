@@ -19,6 +19,7 @@ const apiRun = (id: number, over = {}) => ({
   event: "push",
   head_sha: String(id).repeat(40),
   created_at: `2030-01-10T0${id}:00:00Z`,
+  run_started_at: `2030-01-10T0${id}:00:00Z`,
   updated_at: `2030-01-10T0${id}:10:00Z`,
   conclusion: "success",
   ...over,
@@ -56,7 +57,7 @@ describe("reading GitHub's record", () => {
       },
       "runs/2/jobs": { jobs: [apiJob("release", "success")] },
     });
-    const runs = await readRuns(get, REPO, "main", WHAT, "created_at");
+    const { runs } = await readRuns(get, REPO, "main", WHAT);
     expect(runs.map((r) => r.result)).toEqual(["skipped", "success"]);
     // It stops at the first success, so run 1 costs no call.
     expect(read.some((at) => at.includes("runs/1/"))).toBe(false);
@@ -69,8 +70,30 @@ describe("reading GitHub's record", () => {
       },
       "runs/1/jobs": { jobs: [apiJob("release", "success")] },
     });
-    const runs = await readRuns(get, REPO, "main", WHAT, "created_at");
+    const { runs } = await readRuns(get, REPO, "main", WHAT);
     expect(runs.map((r) => r.url)).toEqual(["https://example.test/1"]);
+  });
+
+  it("orders by the last start, never by the time GitHub last touched a run", async () => {
+    const { get } = github({
+      "release.yml/runs": {
+        workflow_runs: [
+          apiRun(3),
+          // An old failure that GitHub touched months later.
+          apiRun(1, { updated_at: "2030-06-01T00:00:00Z" }),
+          // The oldest one, run again after all the others.
+          apiRun(2, {
+            created_at: "2030-01-09T00:00:00Z",
+            run_started_at: "2030-01-10T08:00:00Z",
+          }),
+        ],
+      },
+      "runs/3/jobs": { jobs: [apiJob("release", "success")] },
+      "runs/2/jobs": { jobs: [apiJob("release", "failure")] },
+    });
+    const { runs, pushes } = await readRuns(get, REPO, "main", WHAT);
+    expect(runs.map((r) => r.url.slice(-1))).toEqual(["2", "3"]);
+    expect(pushes.map((p) => p.url.slice(-1))).toEqual(["3", "1", "2"]);
   });
 
   it("keeps the last finished attempt while a run is run again", async () => {
@@ -84,7 +107,7 @@ describe("reading GitHub's record", () => {
         ],
       },
     });
-    const [run] = await readRuns(get, REPO, "main", WHAT, "updated_at");
+    const { runs: [run] } = await readRuns(get, REPO, "main", WHAT);
     expect(run.result).toBe("failure");
   });
 
@@ -95,7 +118,7 @@ describe("reading GitHub's record", () => {
       },
       "runs/": { jobs: [apiJob("other", "success")] },
     });
-    const runs = await readRuns(get, REPO, "main", WHAT, "created_at");
+    const { runs } = await readRuns(get, REPO, "main", WHAT);
     expect(runs.map((r) => r.result)).toEqual(["running", "absent"]);
   });
 });

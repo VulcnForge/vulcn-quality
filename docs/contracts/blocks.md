@@ -25,11 +25,13 @@ than the product allows.
   was skipped. Only `success` is green.
 - **Block 1** is green when the newest finished run of each reading on main
   ended `success` inside its age.
-- **Block 3** counts each push run of a release workflow as a commit that owes a
-  release. The newest success delivers every commit before it. A commit that has
-  been owed for longer than the wait is red, whether its release failed, was
-  skipped, was cancelled or never started. So a release workflow must run on
-  push to main.
+- **Block 3** takes the release that started last and ended in `success` as what
+  is live, a re-run of an old one included. It counts each push run of the
+  workflow as a commit that owes a release; the live release delivers its own
+  commit and every one before it. A commit that has been owed for longer than
+  the wait is red, whether its release failed, was skipped, was cancelled or
+  never started. So a release workflow runs on push to main, and one release at
+  a time (a `concurrency` group).
 - **A way back** is a run of the workflow that the settings name, with the whole
   commit in its run name. When it is newer than the newest release, block 3 is
   red at once and names that commit, until main's newest release commit is live
@@ -114,6 +116,7 @@ stop holds again with no further change.
 
 - The settings name a job by the name GitHub shows for it.
 - It reads the newest 100 runs of a workflow. A product whose last success is
-  older than those reads red.
+  older than those reads red, and a re-run of a release older than those is not
+  seen.
 - This repository is public: no product name, figure or secret goes into the
   workflow, its logic, its tests or this file.

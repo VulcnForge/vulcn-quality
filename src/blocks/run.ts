@@ -13,6 +13,7 @@ import {
   judgeReading,
   judgeRelease,
   parseSettings,
+  type Push,
   report,
   type Run,
   type Settings,
@@ -29,7 +30,8 @@ interface ApiRun {
   event: string;
   head_sha: string;
   created_at: string;
-  updated_at: string;
+  /** The start of the run's last attempt: a re-run moves it and nothing else. */
+  run_started_at: string;
   conclusion: string | null;
 }
 
@@ -57,41 +59,50 @@ function atJob(run: ApiRun, jobs: ApiJob[], name: string): Run {
   return {
     url: run.html_url,
     name: run.display_title,
-    event: run.event,
     sha: run.head_sha,
     createdAt: run.created_at,
     result: job?.conclusion ?? (onItsWay ? "running" : "absent"),
-    completedAt: job?.completed_at ?? (onItsWay ? null : run.updated_at),
+    completedAt: job?.completed_at ?? (onItsWay ? null : run.run_started_at),
   };
 }
 
-/** The runs on main at the named job, newest first, back to the first success. */
+/**
+ * The runs of one workflow on main at the named job, newest start first, back
+ * to the first success; and its pushes, newest first. The order is never by
+ * `updated_at`, which GitHub moves on runs that ended months ago.
+ */
 export async function readRuns(
   get: Get,
   repo: string,
   main: string,
   what: { workflow: string; job: string },
-  newestBy: "created_at" | "updated_at",
-): Promise<Run[]> {
+): Promise<{ runs: Run[]; pushes: Push[] }> {
   const page = await get(
     `/repos/${repo}/actions/workflows/${
       encodeURIComponent(what.workflow)
     }/runs?branch=${encodeURIComponent(main)}&per_page=${RUNS_READ}`,
   ) as { workflow_runs: ApiRun[] };
-  const runs = page.workflow_runs
-    // A change's own branch may be called main too.
-    .filter((r) => !r.event.startsWith("pull_request"))
-    .sort((a, b) => Date.parse(b[newestBy]) - Date.parse(a[newestBy]));
-  const read: Run[] = [];
-  for (const run of runs) {
+  const newestBy = (time: "run_started_at" | "created_at") =>
+    page.workflow_runs
+      // A change's own branch may be called main too.
+      .filter((r) => !r.event.startsWith("pull_request"))
+      .sort((a, b) => Date.parse(b[time]) - Date.parse(a[time]));
+  const runs: Run[] = [];
+  for (const run of newestBy("run_started_at")) {
     const { jobs } = await get(
       `/repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
     ) as { jobs: ApiJob[] };
     const one = atJob(run, jobs, what.job);
-    read.push(one);
+    runs.push(one);
     if (one.result === "success") break;
   }
-  return read;
+  const pushes = newestBy("created_at").filter((r) => r.event === "push")
+    .map((r) => ({
+      url: r.html_url,
+      sha: r.head_sha,
+      createdAt: r.created_at,
+    }));
+  return { runs, pushes };
 }
 
 export async function findings(
@@ -105,16 +116,16 @@ export async function findings(
   const found: Finding[] = [];
   if (command === "answer") {
     for (const reading of settings.answer.readings) {
-      const runs = await readRuns(get, repo, main, reading, "updated_at");
+      const { runs } = await readRuns(get, repo, main, reading);
       found.push(judgeReading(reading, runs, now));
     }
   } else if (command === "live") {
     for (const release of settings.live?.releases ?? []) {
-      const runs = await readRuns(get, repo, main, release, "created_at");
+      const { runs, pushes } = await readRuns(get, repo, main, release);
       const back = release.way_back &&
-        (await readRuns(get, repo, main, release.way_back, "updated_at"))
+        (await readRuns(get, repo, main, release.way_back)).runs
           .find((r) => r.result === "success");
-      found.push(judgeRelease(release, runs, now, back));
+      found.push(judgeRelease(release, runs, pushes, now, back));
     }
   } else {
     throw new Error(`unknown command: ${command}`);

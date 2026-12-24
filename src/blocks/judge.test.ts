@@ -19,8 +19,9 @@ const RELEASE = {
 const LIVE = "a".repeat(40);
 const NEXT = "b".repeat(40);
 
-const run = (over: Partial<Run> = {}): Run => ({
-  url: "https://example.test/run",
+/** A run as the reader gives it, with the event that tells a push. */
+const run = (over: Partial<Run & { event: string }> = {}) => ({
+  url: "https://example.test/live",
   name: "a run",
   event: "schedule",
   sha: LIVE,
@@ -29,8 +30,19 @@ const run = (over: Partial<Run> = {}): Run => ({
   completedAt: "2030-01-10T06:05:00Z",
   ...over,
 });
-const push = (over: Partial<Run> = {}): Run =>
-  run({ event: "push", sha: NEXT, ...over });
+const push = (over: Partial<Run> = {}) =>
+  run({ url: "https://example.test/next", event: "push", sha: NEXT, ...over });
+
+/** The verdict on `runs`, newest start first, all of them read. */
+const live = (runs: ReturnType<typeof run>[], back?: Run) =>
+  judgeRelease(
+    RELEASE,
+    runs,
+    runs.filter((r) => r.event === "push")
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    NOW,
+    back,
+  );
 
 describe("a live reading", () => {
   it("is green only on success inside its age", () => {
@@ -83,14 +95,14 @@ describe("a live reading", () => {
 
 describe("the live release", () => {
   it("is green when the newest success delivered the newest release commit", () => {
-    expect(judgeRelease(RELEASE, [run()], NOW).red).toBe(false);
+    expect(live([run()]).red).toBe(false);
   });
 
   it.each(["failure", "skipped", "cancelled", "running", "absent"])(
     "is red when an owed release reads %s past the wait",
     (result) => {
       const owed = push({ result, createdAt: "2030-01-10T10:59:00Z" });
-      const found = judgeRelease(RELEASE, [owed, run()], NOW);
+      const found = live([owed, run()]);
       expect(found.red).toBe(true);
       expect(found.text).toContain(
         "live is behind main since 2030-01-10T10:59Z",
@@ -101,13 +113,13 @@ describe("the live release", () => {
 
   it("waits for a release on its way", () => {
     const owed = push({ result: "running", createdAt: "2030-01-10T11:30:00Z" });
-    const found = judgeRelease(RELEASE, [owed, run()], NOW);
+    const found = live([owed, run()]);
     expect(found.red).toBe(false);
     expect(found.text).toContain("releases on their way: 1");
   });
 
   it("counts from the oldest commit still owed, not the newest", () => {
-    const found = judgeRelease(RELEASE, [
+    const found = live([
       push({
         sha: "c".repeat(40),
         result: "failure",
@@ -115,7 +127,7 @@ describe("the live release", () => {
       }),
       push({ result: "failure", createdAt: "2030-01-10T08:00:00Z" }),
       run(),
-    ], NOW);
+    ]);
     expect(found.text).toContain("since 2030-01-10T08:00Z, releases owed: 2");
   });
 
@@ -126,7 +138,7 @@ describe("the live release", () => {
       result: "skipped",
     });
     const owed = push({ result: "failure", createdAt: "2030-01-10T08:00:00Z" });
-    expect(judgeRelease(RELEASE, [skipped, owed, run()], NOW).red).toBe(true);
+    expect(live([skipped, owed, run()]).red).toBe(true);
   });
 
   it("owes nothing for a commit that is live already", () => {
@@ -135,14 +147,30 @@ describe("the live release", () => {
       result: "cancelled",
       createdAt: "2030-01-10T07:00:00Z",
     });
-    expect(judgeRelease(RELEASE, [again, run()], NOW).red).toBe(false);
+    expect(live([again, run()]).red).toBe(false);
+  });
+
+  it("is red when an older release was run again after the newest one", () => {
+    const again = run({
+      createdAt: "2030-01-10T05:00:00Z",
+      completedAt: "2030-01-10T08:05:00Z",
+    });
+    const next = push({ createdAt: "2030-01-10T06:00:00Z" });
+    // The reader stops at the older one, which started last.
+    const found = judgeRelease(RELEASE, [again], [next], NOW);
+    expect(found.red).toBe(true);
+    expect(found.text).toBe(
+      "release.yml: live is behind main since 2030-01-10T06:00Z, releases " +
+        "owed: 1; an older release was run again after it: " +
+        "https://example.test/live",
+    );
   });
 
   it("is red when no release ever ended in success", () => {
-    expect(judgeRelease(RELEASE, [push({ result: "failure" })], NOW).red).toBe(
+    expect(live([push({ result: "failure" })]).red).toBe(
       true,
     );
-    expect(judgeRelease(RELEASE, [], NOW).red).toBe(true);
+    expect(live([]).red).toBe(true);
   });
 });
 
@@ -152,7 +180,7 @@ describe("the way back", () => {
     run({ event: "workflow_dispatch", name: `way back to ${to}`, completedAt });
 
   it("is red at once, with the commit that is live again and its minute", () => {
-    const found = judgeRelease(RELEASE, [released], NOW, back(LIVE));
+    const found = live([released], back(LIVE));
     expect(found.red).toBe(true);
     expect(found.text).toContain(
       "live went back to aaaaaaaa since 2030-01-10T11:00Z",
@@ -160,23 +188,28 @@ describe("the way back", () => {
   });
 
   it("is green again when it returns to main's newest release commit", () => {
-    expect(judgeRelease(RELEASE, [released], NOW, back(NEXT)).red).toBe(false);
+    expect(live([released], back(NEXT)).red).toBe(false);
+  });
+
+  it("knows the newest commit when no push is in the record", () => {
+    const byHand = run({ event: "workflow_dispatch", sha: NEXT });
+    expect(live([byHand], back(NEXT)).red).toBe(false);
   });
 
   it("is red when a newer commit still owes its release", () => {
     const newer = push({ sha: "c".repeat(40), result: "failure" });
-    expect(judgeRelease(RELEASE, [newer, released], NOW, back(NEXT)).red).toBe(
+    expect(live([newer, released], back(NEXT)).red).toBe(
       true,
     );
   });
 
   it("is over when a release ends in success after it", () => {
     const before = back(LIVE, "2030-01-10T08:00:00Z");
-    expect(judgeRelease(RELEASE, [released], NOW, before).red).toBe(false);
+    expect(live([released], before).red).toBe(false);
   });
 
   it("is red when its run does not name the commit whole", () => {
-    expect(judgeRelease(RELEASE, [released], NOW, back("bbbbbbbb")).red).toBe(
+    expect(live([released], back("bbbbbbbb")).red).toBe(
       true,
     );
   });

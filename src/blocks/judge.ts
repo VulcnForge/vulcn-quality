@@ -40,12 +40,18 @@ export interface Run {
   url: string;
   /** The run's own name, as GitHub shows it. */
   name: string;
-  event: string;
   sha: string;
   createdAt: string;
   /** The job's conclusion, "running", or "absent" when the run has no such job. */
   result: string;
   completedAt: string | null;
+}
+
+/** A commit that main's push gave to a release workflow. */
+export interface Push {
+  url: string;
+  sha: string;
+  createdAt: string;
 }
 
 export type Block = "block-1" | "block-3";
@@ -192,7 +198,7 @@ export function parseSettings(raw: unknown): Settings {
 
 // ---------------------------------------------------------------- judging
 
-/** `runs`: newest finish first, read back to the first success or the end. */
+/** `runs`: newest start first, read back to the first success or the end. */
 export function judgeReading(
   reading: Reading,
   runs: Run[],
@@ -229,15 +235,17 @@ export function judgeReading(
 }
 
 /**
- * `runs`: newest creation first, read back to the first success or the end.
- * Each push run is a commit that owes a release, and a success delivers every
- * commit before it. So a failed, skipped, cancelled or never-started release
- * is one case: still owed. `back` is the newest way back that ended in
- * success, if the product has one.
+ * `runs` as above: a release workflow runs one release at a time, so the
+ * success that started last is what is live, a re-run of an old one included.
+ * `pushes`: every commit that owes a release, newest first. The live release
+ * delivers its own commit and every one before it, so a failed, skipped,
+ * cancelled or never-started release is one case: still owed.
+ * `back`: the newest way back that ended in success, if the product has one.
  */
 export function judgeRelease(
   release: Release,
   runs: Run[],
+  pushes: Push[],
   now: string,
   back?: Run,
 ): Finding {
@@ -248,17 +256,15 @@ export function judgeRelease(
     red,
     text: `${workflow}: ${what}`,
   });
-  const at = runs.findIndex((r) => r.result === "success");
-  if (at < 0) {
+  const live = runs.find((r) => r.result === "success");
+  if (!live) {
     return say(true, `no release ended in success, runs read: ${runs.length}`);
   }
-  const live = runs[at];
   if (
     back && Date.parse(back.completedAt!) > Date.parse(live.completedAt!)
   ) {
     const to = /\b[0-9a-f]{40}\b/.exec(back.name)?.[0];
-    const newest = runs.find((r) => r.event === "push");
-    if (!to || to !== newest?.sha) {
+    if (!to || to !== (pushes[0]?.sha ?? live.sha)) {
       return say(
         true,
         `live went back to ${
@@ -269,24 +275,27 @@ export function judgeRelease(
     }
     return say(false, `live runs ${short(to)}, main's newest release commit`);
   }
-  const owed = runs.slice(0, at)
-    .filter((r) => r.event === "push" && r.sha !== live.sha);
+  const owed = pushes.filter((p) =>
+    p.sha !== live.sha && Date.parse(p.createdAt) > Date.parse(live.createdAt)
+  );
+  if (owed.length === 0) return say(false, `live runs ${short(live.sha)}`);
   const first = owed[owed.length - 1];
+  const newest = runs.find((r) => r.url === owed[0].url);
   if (
-    first &&
     Date.parse(now) - Date.parse(first.createdAt) > max_wait_minutes * 60_000
   ) {
     return say(
       true,
       `live is behind main since ${minute(first.createdAt)}, releases owed: ` +
-        `${owed.length}; job "${job}" of the newest one reads ` +
-        `${owed[0].result}: ${owed[0].url}`,
+        `${owed.length}; ` +
+        (newest
+          ? `job "${job}" of the newest one reads ${newest.result}: ${newest.url}`
+          : `an older release was run again after it: ${live.url}`),
     );
   }
   return say(
     false,
-    `live runs ${short(live.sha)}` +
-      (first ? `; releases on their way: ${owed.length}` : ""),
+    `live runs ${short(live.sha)}; releases on their way: ${owed.length}`,
   );
 }
 
