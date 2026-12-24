@@ -1,0 +1,70 @@
+# blocks: the shared building blocks a product takes by its settings.
+#
+# A product calls this workflow at one fixed commit from its own calling file
+# and keeps its values in `blocks.settings.yml`. How to take it, with both files
+# written out: docs/contracts/blocks.md.
+#
+# Each block is one named step, so `rg -n 'id: block-[1-7]-'` on this file
+# prints where each block lives. The job `live` holds blocks 1 and 3 and runs on
+# the product's main branch alone: it ends in failure while the product's live
+# answer is red, late or missing, or its live version is behind main for too
+# long. What stops merges on that failure is not here: it is the caller's own
+# merge tool or required check.
+#
+# This repository is public. Nothing here names a product or takes a secret:
+# the job reads GitHub's own record of the caller with the job's own token.
+
+name: blocks
+
+on:
+  workflow_call:
+    inputs:
+      settings:
+        description: The product's settings file, read at the run's own commit.
+        type: string
+        default: blocks.settings.yml
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Take the shared part at the commit this file is called at
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: src/blocks
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Read the product's settings
+        shell: bash
+        env:
+          SETTINGS: ${{ inputs.settings }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/$SETTINGS?ref=$GITHUB_SHA" |
+            yq -o=json > "$RUNNER_TEMP/settings.json"
+
+      - name: Block 1, a known right answer on the live product
+        id: block-1-answer
+        run: node src/blocks/run.ts answer
+
+      - name: Block 3, what is live is what main holds
+        id: block-3-live
+        if: ${{ !cancelled() && steps.block-1-answer.outcome != 'skipped' }}
+        run: node src/blocks/run.ts live
