@@ -23,15 +23,17 @@ than the product allows.
 
 - **They judge the job, never the run.** GitHub shows a run green when its job
   was skipped. Only `success` is green.
-- **Block 1** is green when the newest finished run of each reading on main
-  ended `success` inside its age.
-- **Block 3** takes the release that started last and ended in `success` as what
-  is live, a re-run of an old one included. It counts each push run of the
-  workflow as a commit that owes a release; the live release delivers its own
-  commit and every one before it. A commit that has been owed for longer than
-  the wait is red, whether its release failed, was skipped, was cancelled or
-  never started. So a release workflow runs on push to main, and one release at
-  a time (a `concurrency` group).
+- **The newest is the job that ended last.** A re-run of the job is a new end. A
+  re-run of the other jobs in its run is none, and moves nothing.
+- **Block 1** is green when the newest end of each reading's job on main is
+  `success`, inside its age.
+- **Block 3** takes the release job that ended last in `success` as what is
+  live, a re-run of an old one included. It counts each push run of the workflow
+  as a commit that owes a release; the live release delivers its own commit and
+  every one before it. A commit that has been owed for longer than the wait is
+  red, whether its release failed, was skipped, was cancelled or never started.
+  So a release workflow runs on push to main, and one release at a time (a
+  `concurrency` group).
 - **A way back** is a run of the workflow that the settings name, with the whole
   commit in its run name. When it is newer than the newest release, block 3 is
   red at once and names that commit, until main's newest release commit is live
@@ -113,6 +115,7 @@ stop holds again with no further change.
 ## Limits
 
 - The settings name a job by the name GitHub shows for it.
+- It reads the first 100 jobs of a run, those of its re-runs included.
 - It reads the newest 100 runs of a workflow. A product whose last success is
   older than those reads red, and a re-run of a release older than those is not
   seen.
