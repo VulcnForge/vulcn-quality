@@ -5,15 +5,15 @@ building blocks that a product takes by its calling files and one settings file.
 The workflows and their logic (`src/blocks/`) live here once. A product holds
 them at one fixed commit and moves by its own change.
 
-| Block | What it holds                                    | Its step           | Its workflow      |
-| ----- | ------------------------------------------------ | ------------------ | ----------------- |
-| 1     | A known right answer on the live product         | `block-1-answer`   | `blocks.yml`      |
-| 2     | Changes made side by side do not collide         | not built          |                   |
-| 3     | What is live is what main holds, with a way back | `block-3-live`     | `blocks.yml`      |
-| 4     | Borrowed parts are kept current                  | `block-4-borrowed` | `blocks-week.yml` |
-| 5     | One small codebase with its boundaries           | not built          |                   |
-| 6     | Few checks, each with its use                    | `block-6-checks`   | `blocks-week.yml` |
-| 7     | Unused and copied code is removed                | not built          |                   |
+| Block | What it holds                                    | Its step           | Its workflow        |
+| ----- | ------------------------------------------------ | ------------------ | ------------------- |
+| 1     | A known right answer on the live product         | `block-1-answer`   | `blocks.yml`        |
+| 2     | Changes made side by side do not collide         | `block-2-tracks`   | `blocks-change.yml` |
+| 3     | What is live is what main holds, with a way back | `block-3-live`     | `blocks.yml`        |
+| 4     | Borrowed parts are kept current                  | `block-4-borrowed` | `blocks-week.yml`   |
+| 5     | One small codebase with its boundaries           | `block-5-map`      | `blocks-change.yml` |
+| 6     | Few checks, each with its use                    | `block-6-checks`   | `blocks-week.yml`   |
+| 7     | Unused and copied code is removed                | `block-7-unused`   | `blocks-change.yml` |
 
 Each block reads its own part of the settings file. A block that the file leaves
 out prints `OFF` and passes; a name that the contract does not know ends the run
@@ -141,6 +141,85 @@ checks: # block 6
   keep: # a required check, and the risk it is kept for
     secret-scan: "a key in the history cannot be taken back"
 ```
+
+## Blocks 2, 5 and 7 (the job `change`)
+
+They run on each change, merged on main, and judge only what it adds. An old
+fault of the product never stands in a change's way. A red block ends the run in
+failure; it holds a merge only where the product makes `blocks / change` a
+required check.
+
+- **Block 2** merges the change with every other open one, in git alone. It is
+  red when two of them edit the same lines, and names both and the file. In a
+  merge queue it passes, because the queue tests each change on the one before.
+- **Block 5** runs dependency-cruiser with the product's own rules. A link that
+  breaks one is red: a new ring of files, or a crossed boundary.
+- **Block 7** runs Knip and jscpd. A file or a name that nothing uses is red,
+  and so is a copied block. A name that a script or a workflow holds counts as
+  used, because Knip does not read those.
+
+The calling file, `.github/workflows/blocks-change.yml` in the product:
+
+```yaml
+name: blocks-change
+on:
+  pull_request:
+  merge_group: # only for a product that requires the check
+concurrency:
+  group: blocks-change-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  blocks:
+    uses: VulcnForge/vulcn-quality/.github/workflows/blocks-change.yml@<full commit>
+```
+
+Its part of the settings file:
+
+```yaml
+tracks: true # block 2
+map: # block 5
+  rules: .dependency-cruiser.json
+  paths: [src]
+unused: # block 7
+  names: knip.json
+  copies: .jscpd.json
+  paths: [src, bin]
+```
+
+The tools keep their own settings, each in its own file:
+
+```json
+{
+  "forbidden": [
+    {
+      "name": "ring",
+      "severity": "error",
+      "from": {},
+      "to": { "circular": true }
+    }
+  ]
+}
+```
+
+```json
+{
+  "entry": ["src/**/*_test.ts"],
+  "project": ["src/**/*.ts"],
+  "include": ["files", "exports", "types"],
+  "ignoreExportsUsedInFile": true
+}
+```
+
+```json
+{ "minTokens": 100, "minLines": 10, "ignore": ["**/*_test.ts"] }
+```
+
+`entry` holds what a host or a test runner starts; what a script or a workflow
+starts is found by itself. A copied block counts from 100 tokens and 10 lines,
+SonarQube's own measure.
 
 ## A red the product did not cause
 

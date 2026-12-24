@@ -31,10 +31,16 @@ export interface Settings {
   outside_causes: OutsideCause[];
   answer?: { readings: Reading[] };
   live?: { releases: Release[]; back?: string };
+  /** true: a change is read against every other open change. */
+  tracks?: boolean;
   /** `max_wait_days`: how long an update of a borrowed part may stay open. */
   borrowed?: { max_wait_days: number };
   /** `keep`: a required check, and the risk it is kept for. */
   checks?: { keep: Record<string, string> };
+  /** `rules`: dependency-cruiser's own settings file; `paths`: what it reads. */
+  map?: { rules: string; paths: string[] };
+  /** Knip's and jscpd's own settings files; `paths`: where copies are sought. */
+  unused?: { names: string; copies: string; paths: string[] };
 }
 
 type Row = Record<string, unknown>;
@@ -90,6 +96,24 @@ function hour(r: Row, name: string, at: string): string {
     );
   }
   return value;
+}
+
+function yes(value: unknown, at: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new Error(`settings: ${at} must be true or false`);
+  }
+  return value;
+}
+
+/** A list of at least one text. */
+function texts(r: Row, name: string, at: string): string[] {
+  const value = r[name];
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`settings: ${at}.${name} must be a list of texts`);
+  }
+  return value.map((_, i) =>
+    text(value as unknown as Row, `${i}`, `${at}.${name}`)
+  );
 }
 
 function wayBack(
@@ -160,22 +184,39 @@ function readChecks(value: unknown): Settings["checks"] {
   };
 }
 
+function readMap(value: unknown): Settings["map"] {
+  const map = row(value, "map", ["rules", "paths"]);
+  return {
+    rules: text(map, "rules", "map"),
+    paths: texts(map, "paths", "map"),
+  };
+}
+
+function readUnused(value: unknown): Settings["unused"] {
+  const unused = row(value, "unused", ["names", "copies", "paths"]);
+  return {
+    names: text(unused, "names", "unused"),
+    copies: text(unused, "copies", "unused"),
+    paths: texts(unused, "paths", "unused"),
+  };
+}
+
 export function parseSettings(raw: unknown): Settings {
   const file = row(raw, "the file", [
     "stops_merges",
     "outside_causes",
     "answer",
     "live",
+    "tracks",
     "borrowed",
+    "map",
     "checks",
+    "unused",
   ]);
-  if (typeof file.stops_merges !== "boolean") {
-    throw new Error("settings: stops_merges must be true or false");
-  }
   const taken = <T>(value: unknown, read: (value: unknown) => T) =>
     value === undefined ? undefined : read(value);
   return {
-    stops_merges: file.stops_merges,
+    stops_merges: yes(file.stops_merges, "stops_merges"),
     outside_causes: rows(
       file.outside_causes ?? [],
       "outside_causes",
@@ -188,7 +229,10 @@ export function parseSettings(raw: unknown): Settings {
     ),
     answer: taken(file.answer, readAnswer),
     live: taken(file.live, readLive),
+    tracks: taken(file.tracks, (value) => yes(value, "tracks")),
     borrowed: taken(file.borrowed, readBorrowed),
+    map: taken(file.map, readMap),
     checks: taken(file.checks, readChecks),
+    unused: taken(file.unused, readUnused),
   };
 }

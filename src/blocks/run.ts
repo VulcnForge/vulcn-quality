@@ -2,16 +2,25 @@
  * Reads GitHub's own record of a product and prints the verdict of one block.
  * One command for each step of the shared workflows: `answer` (block 1) and
  * `live` (block 3) of .github/workflows/blocks.yml, `borrowed` (block 4) and
- * `checks` (block 6) of .github/workflows/blocks-week.yml.
+ * `checks` (block 6) of blocks-week.yml, `tracks` (block 2), `map` (block 5) and
+ * `unused` (block 7) of blocks-change.yml.
  * It takes only the job's own GitHub token, and it only reads.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { type Beside, judgeAdded, judgeTracks } from "./change.ts";
 import { judgeReading, judgeRelease, type Push, type Run } from "./judge.ts";
 import { applyOutsideCauses, type Finding, report } from "./report.ts";
 import { parseSettings, type Settings } from "./settings.ts";
+import {
+  brokenLinks,
+  collisions,
+  copiedBlocks,
+  git,
+  unusedNames,
+} from "./tree.ts";
 import {
   type Change,
   CHANGES_READ,
@@ -250,6 +259,54 @@ async function readUpdates({ get }: GitHub, repo: string) {
     }));
 }
 
+/** The product's files at one change, merged on main. */
+export interface Checkout {
+  /** The product's own folder; its HEAD is the change, HEAD^1 is main. */
+  change: string;
+  /** Main's files. */
+  main: string;
+  /** A folder to write in. */
+  work: string;
+  /** The change's number; none in a merge queue. */
+  number?: number;
+}
+
+async function readBeside(
+  { get }: GitHub,
+  repo: string,
+  main: string,
+  { change, number }: Checkout,
+): Promise<Beside[]> {
+  const open = await get(
+    `/repos/${repo}/pulls?state=open&base=${
+      encodeURIComponent(main)
+    }&per_page=100`,
+  ) as { number: number; title: string }[];
+  const beside = open.filter((p) => p.number !== number);
+  if (beside.length > 0) {
+    git(
+      change,
+      "fetch",
+      "--quiet",
+      "origin",
+      ...beside.map((p) =>
+        `+refs/pull/${p.number}/head:refs/beside/${p.number}`
+      ),
+    );
+  }
+  return beside.map((p) => {
+    const theirs = `refs/beside/${p.number}`;
+    // What that change does not merge with main already is not this one's.
+    const before = collisions(change, "HEAD^1", theirs);
+    return {
+      number: p.number,
+      title: p.title,
+      collides: collisions(change, "HEAD", theirs)
+        .filter((file) => !before.includes(file)),
+    };
+  });
+}
+
 /** What one block finds; undefined when the settings leave the block out. */
 export async function findings(
   command: string,
@@ -258,8 +315,9 @@ export async function findings(
   main: string,
   settings: Settings,
   now: string,
+  at?: Checkout,
 ): Promise<Finding[] | undefined> {
-  const { answer, live, borrowed, checks } = settings;
+  const { answer, live, tracks, borrowed, map, checks, unused } = settings;
   const found: Finding[] = [];
   switch (command) {
     case "answer":
@@ -279,6 +337,43 @@ export async function findings(
         found.push(judgeRelease(release, runs, pushes, now, back));
       }
       break;
+    case "tracks":
+      if (!tracks) return undefined;
+      return [
+        at!.number === undefined
+          ? {
+            block: "block-2",
+            red: false,
+            text: "the merge queue tests each change on the one before it",
+          }
+          : judgeTracks(at!.number, await readBeside(github, repo, main, at!)),
+      ];
+    case "map": {
+      if (!map) return undefined;
+      const rules = path.join(at!.change, map.rules);
+      return [
+        judgeAdded("block-5", "links that break a rule", {
+          main: brokenLinks(at!.main, rules, map),
+          change: brokenLinks(at!.change, rules, map),
+        }),
+      ];
+    }
+    case "unused": {
+      if (!unused) return undefined;
+      const names = path.join(at!.change, unused.names);
+      const copies = path.join(at!.change, unused.copies);
+      return [
+        judgeAdded("block-7", "unused names", {
+          main: unusedNames(at!.main, names, at!.work),
+          change: unusedNames(at!.change, names, at!.work),
+        }),
+        judgeAdded(
+          "block-7",
+          "copied blocks",
+          copiedBlocks(at!.change, "HEAD^1", copies, unused, at!.work),
+        ),
+      ];
+    }
     case "borrowed":
       return borrowed &&
         [judgeBorrowed(borrowed, await readUpdates(github, repo), now)];
@@ -302,9 +397,12 @@ function need(name: string): string {
 
 const BLOCKS: Record<string, Finding["block"]> = {
   answer: "block-1",
+  tracks: "block-2",
   live: "block-3",
   borrowed: "block-4",
+  map: "block-5",
   checks: "block-6",
+  unused: "block-7",
 };
 
 /** One block's lines; a record that cannot be read is red, not green. */
@@ -314,13 +412,22 @@ export async function verdict(
   repo: string,
   settings: Settings,
   now: string,
+  at?: Checkout,
 ): Promise<{ lines: string[]; failed: boolean }> {
   const block = BLOCKS[command];
   try {
     const { default_branch: main } = await github.get(`/repos/${repo}`) as {
       default_branch: string;
     };
-    const found = await findings(command, github, repo, main, settings, now);
+    const found = await findings(
+      command,
+      github,
+      repo,
+      main,
+      settings,
+      now,
+      at,
+    );
     return found
       ? report(found, settings)
       : { lines: [`OFF ${block}: not in the settings`], failed: false };
@@ -361,15 +468,24 @@ async function main(command: string): Promise<boolean> {
       return data;
     },
   };
+  const work = need("RUNNER_TEMP");
   const settings = parseSettings(JSON.parse(
-    fs.readFileSync(path.join(need("RUNNER_TEMP"), "settings.json"), "utf8"),
+    fs.readFileSync(path.join(work, "settings.json"), "utf8"),
   ));
+  const { PRODUCT, CHANGE } = process.env;
+  const at = PRODUCT === undefined ? undefined : {
+    change: path.resolve(PRODUCT),
+    main: path.join(work, "main"),
+    work,
+    number: CHANGE ? Number(CHANGE) : undefined,
+  };
   const { lines, failed } = await verdict(
     command,
     github,
     need("GITHUB_REPOSITORY"),
     settings,
     new Date().toISOString(),
+    at,
   );
   lines.forEach((line) => console.log(line));
   return failed;

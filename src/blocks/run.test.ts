@@ -299,6 +299,10 @@ describe("the shared workflows", () => {
   it.each([
     ["blocks.yml", ["block-1-answer", "block-3-live"]],
     ["blocks-week.yml", ["block-4-borrowed", "block-6-checks"]],
+    [
+      "blocks-change.yml",
+      ["block-2-tracks", "block-5-map", "block-7-unused"],
+    ],
   ])("%s names its blocks once, and only reads", (file, blocks) => {
     const workflow = fs.readFileSync(
       path.join(ROOT, ".github/workflows", file),

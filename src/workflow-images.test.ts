@@ -15,6 +15,7 @@ const REPO_ROOT = path.resolve(SRC_DIR, "..");
 
 const REUSABLE_WORKFLOWS = [
   ".github/workflows/blocks.yml",
+  ".github/workflows/blocks-change.yml",
   ".github/workflows/blocks-week.yml",
   ".github/workflows/quality.yml",
 ] as const;

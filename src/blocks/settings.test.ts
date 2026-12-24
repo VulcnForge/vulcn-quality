@@ -28,9 +28,8 @@ describe("the settings", () => {
 
   it("leaves out a block that the file does not name", () => {
     const read = parseSettings({ stops_merges: false });
-    expect([read.answer, read.live, read.borrowed, read.checks]).toEqual(
-      Array(4).fill(undefined),
-    );
+    expect(Object.entries(read).filter(([, value]) => value !== undefined))
+      .toEqual([["stops_merges", false], ["outside_causes", []]]);
   });
 
   it("reads the week's blocks", () => {
@@ -39,6 +38,15 @@ describe("the settings", () => {
       checks: { keep: { "a test": "money" } },
     };
     expect(parseSettings(file(week))).toMatchObject(week);
+  });
+
+  it("reads the blocks of a change", () => {
+    const change = {
+      tracks: true,
+      map: { rules: "rules.json", paths: ["src"] },
+      unused: { names: "knip.json", copies: "copies.json", paths: ["src"] },
+    };
+    expect(parseSettings(file(change))).toMatchObject(change);
   });
 
   it.each([
@@ -108,6 +116,17 @@ describe("the settings", () => {
       "a check kept for no risk",
       file({ checks: { keep: { "a test": "" } } }),
       "checks.keep.a test",
+    ],
+    ["a word for the open changes", file({ tracks: "yes" }), "tracks"],
+    [
+      "a map of no folder",
+      file({ map: { rules: "rules.json", paths: [] } }),
+      "map.paths",
+    ],
+    [
+      "copies with no settings",
+      file({ unused: { names: "knip.json", paths: ["src"] } }),
+      "unused.copies",
     ],
     ["a list of checks", file({ checks: { keep: ["a test"] } }), "checks.keep"],
   ])("refuses %s", (_what, raw, why) => {

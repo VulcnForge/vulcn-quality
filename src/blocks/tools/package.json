@@ -1,0 +1,11 @@
+{
+  "name": "blocks-tools",
+  "private": true,
+  "description": "The open tools of blocks 5 and 7, at one version each. blocks-change.yml installs them.",
+  "dependencies": {
+    "dependency-cruiser": "18.9.1",
+    "jscpd": "5.4.3",
+    "knip": "6.54.0",
+    "typescript": "5.9.3"
+  }
+}

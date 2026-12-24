@@ -5,7 +5,7 @@
 import type { OutsideCause, Settings } from "./settings.ts";
 
 export interface Finding {
-  block: "block-1" | "block-3" | "block-4" | "block-6";
+  block: `block-${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
   /** The workflow read, for blocks 1 and 3: an outside cause names it. */
   workflow?: string;
   red: boolean;
