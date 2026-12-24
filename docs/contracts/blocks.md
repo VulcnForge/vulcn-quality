@@ -110,10 +110,10 @@ the product's owner acts on its line.
   because nothing would ever be offered there.
 - **Block 6** reads the newest 100 finished changes, merged or closed, and each
   required check of the main branch on them. A check earns its place when it was
-  the only red required check on a change: without it, that fault had passed.
-  One that never was is red, until it is dropped or its risk stands in the
-  settings. A check that has seen fewer than 100 changes is not judged yet. A
-  name in the settings that is not a required check is red.
+  the only red required check on a commit: without it, that commit could have
+  merged. One that never was is red, until it is dropped or its risk stands in
+  the settings. A check that has seen fewer than 100 changes is not judged yet.
+  A name in the settings that is not a required check is red.
 
 The calling file, `.github/workflows/blocks-week.yml` in the product:
 

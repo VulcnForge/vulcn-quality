@@ -289,8 +289,8 @@ describe("the week's record", () => {
       }),
     ]);
     expect(await readChanges(world, REPO, "main")).toEqual([
-      { number: 2, reported: ["tests", "review"], red: ["tests"] },
-      { number: 1, reported: [], red: [] },
+      { number: 2, reported: ["tests", "review"], reds: [["tests"]] },
+      { number: 1, reported: [], reds: [] },
     ]);
   });
 
@@ -305,7 +305,7 @@ describe("the week's record", () => {
       },
     }, [page(null, { number: 2, commits: { nodes: [] } })]);
     const [change] = await readChanges(world, REPO, "main");
-    expect(change.red).toEqual(["tests"]);
+    expect(change.reds).toEqual([["tests"]]);
   });
 
   const settings = parseSettings({

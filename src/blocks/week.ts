@@ -31,19 +31,20 @@ export function judgeBorrowed(
   };
 }
 
-/** One finished change: the checks that reported on it, and those that were red. */
+/** One finished change, and the checks that reported on it. */
 export interface Change {
   number: number;
   reported: string[];
-  red: string[];
+  /** Its red checks, for each of its commits that had one. */
+  reds: string[][];
 }
 
 /** How many changes a check is judged on. */
 export const CHANGES_READ = 100;
 
 /**
- * A required check earns its place when it was the only red one on a change:
- * without it, that fault had passed. One that never was is red, until it is
+ * A required check earns its place when it was the only red one on a commit of a
+ * change: without it, that commit could have merged. One that never was is red, until it is
  * dropped or its risk stands in the settings. `changes`: newest first.
  */
 export function judgeChecks(
@@ -69,10 +70,14 @@ export function judgeChecks(
   return notRequired.concat(required.map((name) => {
     const first = changes.map((c) => c.reported.includes(name))
       .lastIndexOf(true);
-    const red = changes.filter((c) => c.red.includes(name)).length;
+    const red = changes.filter((c) => c.reds.flat().includes(name)).length;
     const alone = changes.filter((c) =>
-      c.red.includes(name) &&
-      c.red.every((r) => r === name || !required.includes(r))
+      c.reds.some((reds) =>
+        reds.includes(name) &&
+        reds.every((r) =>
+          r === name || !required.includes(r)
+        )
+      )
     ).length;
     const read = `${name}: red on ${red} of ${first + 1} changes, the only ` +
       `red one on ${alone}`;

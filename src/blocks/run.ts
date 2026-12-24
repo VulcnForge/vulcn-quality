@@ -203,20 +203,18 @@ export async function readChanges(
     }) as ApiChanges;
     const { nodes, pageInfo } = answer.repository.pullRequests;
     changes.push(...nodes.map((change) => {
-      const checks = change.commits.nodes.flatMap(({ commit }) =>
-        commit.statusCheckRollup?.contexts.nodes ?? []
-      ).map((c) => ({
-        name: c.name ?? c.context ?? "",
-        result: c.conclusion ?? c.state ?? "",
-      })).filter((c) => c.result !== "");
+      const commits = change.commits.nodes.map(({ commit }) =>
+        (commit.statusCheckRollup?.contexts.nodes ?? []).map((c) => ({
+          name: c.name ?? c.context ?? "",
+          result: c.conclusion ?? c.state ?? "",
+        })).filter((c) => c.result !== "")
+      );
       return {
         number: change.number,
-        reported: [...new Set(checks.map((c) => c.name))],
-        red: [
-          ...new Set(
-            checks.filter((c) => RED.includes(c.result)).map((c) => c.name),
-          ),
-        ],
+        reported: [...new Set(commits.flat().map((c) => c.name))],
+        reds: commits.map((checks) =>
+          checks.filter((c) => RED.includes(c.result)).map((c) => c.name)
+        ).filter((reds) => reds.length > 0),
       };
     }));
     if (!pageInfo.hasNextPage) break;
@@ -235,6 +233,7 @@ async function addQueueReds(
   const { workflow_runs } = await get(
     `/repos/${repo}/actions/runs?event=merge_group&status=failure&per_page=100`,
   ) as { workflow_runs: (ApiRun & { head_branch: string })[] };
+  const reds: Record<string, string[]> = {};
   for (const run of workflow_runs) {
     const number = Number(/\/pr-(\d+)-/.exec(run.head_branch)?.[1]);
     const change = changes.find((c) => c.number === number);
@@ -242,11 +241,12 @@ async function addQueueReds(
     const { jobs } = await get(
       `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`,
     ) as { jobs: ApiJob[] };
-    for (const job of jobs) {
-      const red = job.conclusion === "failure" ||
-        job.conclusion === "timed_out";
-      if (red && !change.red.includes(job.name)) change.red.push(job.name);
-    }
+    const red = jobs.filter((j) =>
+      j.conclusion === "failure" || j.conclusion === "timed_out"
+    ).map((j) => j.name);
+    if (red.length === 0) continue;
+    if (!reds[run.head_sha]) change.reds.push(reds[run.head_sha] = []);
+    reds[run.head_sha].push(...red);
   }
 }
 

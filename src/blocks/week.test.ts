@@ -36,18 +36,18 @@ describe("the borrowed parts", () => {
 });
 
 describe("the required checks", () => {
-  /** The newest 100 changes; `reds` names the red checks of the newest ones. */
-  const changes = (reds: string[][], reported = ["a", "b"]): Change[] =>
+  /** The newest 100 changes; `reds`: the red checks of the newest ones, by commit. */
+  const changes = (reds: string[][][], reported = ["a", "b"]): Change[] =>
     Array.from({ length: CHANGES_READ }, (_, i) => ({
       number: CHANGES_READ - i,
       reported,
-      red: reds[i] ?? [],
+      reds: reds[i] ?? [],
     }));
   const judge = (read: Change[], keep = {}, required = ["a", "b"]) =>
     judgeChecks({ keep }, required, read);
 
   it("earn their place on a change where no other required check was red", () => {
-    const [a, b] = judge(changes([["a"], ["a", "b"]]));
+    const [a, b] = judge(changes([[["a"]], [["a", "b"]]]));
     expect(a).toMatchObject({
       red: false,
       text: "a: red on 2 of 100 changes, the only red one on 1",
@@ -58,8 +58,13 @@ describe("the required checks", () => {
     );
   });
 
+  it("earn it on one commit, whatever was red on the next one", () => {
+    const [a, b] = judge(changes([[["a"], ["b"]]]));
+    expect([a.red, b.red]).toEqual([false, false]);
+  });
+
   it("are not judged beside a check that nobody requires", () => {
-    const [a] = judge(changes([["a", "not required"]]));
+    const [a] = judge(changes([[["a", "not required"]]]));
     expect(a.red).toBe(false);
   });
 
@@ -85,7 +90,7 @@ describe("the required checks", () => {
   });
 
   it("are red when the settings keep one that is not required", () => {
-    const [gone, a] = judge(changes([["a"]]), { gone: "money" }, ["a"]);
+    const [gone, a] = judge(changes([[["a"]]]), { gone: "money" }, ["a"]);
     expect(gone.red).toBe(true);
     expect(gone.text).toContain(
       "not a required check and reported on 0 of 100 changes",
