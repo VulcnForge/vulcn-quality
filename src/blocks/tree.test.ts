@@ -2,9 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { judgeAdded } from "./change.ts";
 import { type Checkout, type GitHub, verdict } from "./run.ts";
 import { parseSettings } from "./settings.ts";
-import { git } from "./tree.ts";
+import { brokenLinks, git } from "./tree.ts";
 
 /** A block of code long enough to count as a copy, under two names. */
 const block = (name: string) =>
@@ -161,11 +162,12 @@ describe("the blocks of a change, on real trees with the real tools", () => {
     expect(failed).toBe(true);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
-      /^ALARM block-5 links that break a rule added: 2: /,
+      /^ALARM block-5 links that break a rule added: 3: /,
     );
     for (
       const link of [
         "src/a.ts → src/b.ts (ring)",
+        "src/b.ts → src/a.ts (ring)",
         "src/page.ts → src/store.ts (page-reads-no-store)",
       ]
     ) expect(lines[0]).toContain(link);
@@ -196,6 +198,30 @@ describe("the blocks of a change, on real trees with the real tools", () => {
       ],
       failed: false,
     });
+  });
+
+  it("block 5 keeps the name of an old ring when a change opens the ring beside it", () => {
+    const links = (a: string) => {
+      const at = folder();
+      const files = {
+        "rules.json": MAIN["rules.json"],
+        "src/a.ts": a,
+        "src/b.ts": 'import "./c.ts";\n',
+        "src/c.ts": 'import "./a.ts";\nimport "./d.ts";\n',
+        "src/d.ts": 'import "./e.ts";\n',
+        "src/e.ts": 'import "./b.ts";\n',
+      };
+      fs.mkdirSync(path.join(at, "src"));
+      for (const [name, text] of Object.entries(files)) {
+        fs.writeFileSync(path.join(at, name), text);
+      }
+      return brokenLinks(at, "rules.json", { rules: "", paths: ["src"] });
+    };
+    const main = links('import "./b.ts";\n');
+    const change = links("export {};\n");
+    expect(judgeAdded("block-5", "links", { main, change }).text).toBe(
+      "links: 4, none added, 2 removed",
+    );
   });
 
   it("a tool that does not run is an alarm, never a pass", async () => {

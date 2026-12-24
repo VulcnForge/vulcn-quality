@@ -50,14 +50,21 @@ export function collisions(repo: string, ours: string, theirs: string) {
   return status === 0 ? [] : out.trim().split("\n").slice(1);
 }
 
-interface Violation {
-  from: string;
-  to: string;
-  rule: { name: string; severity: string };
-  cycle?: { name: string }[];
+interface Broken {
+  rules?: { name: string; severity: string }[];
 }
 
-/** Each link that breaks a rule of the product: a ring, or a crossed boundary. */
+interface Module extends Broken {
+  source: string;
+  dependencies: (Broken & { resolved: string })[];
+}
+
+/**
+ * Each link that breaks a rule of the product: a ring, or a crossed boundary.
+ * A rule on a file alone names the file on both sides. The tool's own summary
+ * is not used: it names one link of a ring, and another one after a change
+ * beside it.
+ */
 export function brokenLinks(
   tree: string,
   config: string,
@@ -68,9 +75,19 @@ export function brokenLinks(
     ["--config", config, "--output-type", "json", ...paths],
     tree,
   );
-  const { violations } = JSON.parse(out).summary as { violations: Violation[] };
-  return violations.filter((v) => v.rule.severity === "error")
-    .map((v) => `${v.from} → ${v.to} (${v.rule.name})`);
+  const { modules } = JSON.parse(out) as { modules: Module[] };
+  return [
+    ...new Set(
+      modules.flatMap(({ source, rules, dependencies }) =>
+        [{ resolved: source, rules }, ...dependencies].flatMap((
+          { resolved, rules = [] },
+        ) =>
+          rules.filter(({ severity }) => severity === "error")
+            .map(({ name }) => `${source} → ${resolved} (${name})`)
+        )
+      ),
+    ),
+  ];
 }
 
 const CODE = ["ts", "tsx", "mts", "js", "jsx", "mjs", "cjs"];

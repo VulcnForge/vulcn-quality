@@ -153,7 +153,7 @@ required check.
   red when two of them edit the same lines, and names both and the file. In a
   merge queue it passes, because the queue tests each change on the one before.
 - **Block 5** runs dependency-cruiser with the product's own rules. A link that
-  breaks one is red: a new ring of files, or a crossed boundary.
+  breaks one is red: each link of a new ring of files, or a crossed boundary.
 - **Block 7** runs Knip and jscpd. A file or a name that nothing uses is red,
   and so is a copied block. A name that a script or a workflow holds counts as
   used, because Knip does not read those.
@@ -242,5 +242,7 @@ stop holds again with no further change.
 - It reads the newest 100 runs of a workflow. A product whose last success is
   older than those reads red, and a re-run of a release older than those is not
   seen.
+- Block 5 reads the rules on files and links, not those of folder scope.
+- An old fault in a file that a change renames counts as new.
 - This repository is public: no product name, figure or secret goes into the
   workflow, its logic, its tests or this file.
