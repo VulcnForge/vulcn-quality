@@ -153,7 +153,7 @@ describe("the live release", () => {
     expect(found.red).toBe(true);
     expect(found.text).toBe(
       "release.yml: live is behind main since 2030-01-10T06:00Z, releases " +
-        "owed: 1; an older release was run again after it: " +
+        "owed: 1; an older one came live after it: " +
         "https://example.test/live",
     );
   });
@@ -193,6 +193,30 @@ describe("the way back", () => {
     expect(live([newer, released], back(NEXT)).red).toBe(
       true,
     );
+  });
+
+  it("gives a push that comes after it the usual wait", () => {
+    const newer = (createdAt: string) =>
+      push({
+        sha: "c".repeat(40),
+        createdAt,
+        result: "running",
+        completedAt: null,
+      });
+    const again = back(NEXT);
+    expect(live([newer("2030-01-10T11:55:00Z"), released], again))
+      .toMatchObject({
+        red: false,
+        text: "release.yml: live runs bbbbbbbb; releases on their way: 1",
+      });
+    expect(live([newer("2030-01-10T11:55:00Z"), released], back(LIVE)).red)
+      .toBe(true);
+    const late = live(
+      [newer("2030-01-10T10:55:00Z"), released],
+      back(NEXT, "2030-01-10T10:50:00Z"),
+    );
+    expect(late.red).toBe(true);
+    expect(late.text).toContain("releases owed: 1");
   });
 
   it("is over when a release ends in success after it", () => {

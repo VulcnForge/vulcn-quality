@@ -41,7 +41,7 @@ than the product allows.
 - **A way back** is a run of the workflow that the settings name, with the whole
   commit in its run name. When it is newer than the newest release, block 3 is
   red at once and names that commit, until main's newest release commit is live
-  again.
+  again. A push that comes after it has the usual wait.
 - **They fail closed.** A record that cannot be read is red. A settings file
   that cannot be read, or holds a name that this contract does not know, ends
   the run in failure whatever it says.

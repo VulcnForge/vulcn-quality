@@ -73,7 +73,8 @@ export function judgeReading(
  * `pushes`: every commit that owes a release, newest first. The live release
  * delivers its own commit and every one before it, so a failed, skipped,
  * cancelled or never-started release is one case: still owed.
- * `back`: the newest way back that ended in success, if the product has one.
+ * `back`: the newest way back that ended in success, if the product has one. It
+ * is live from then on, and red unless it brought main's newest commit back.
  */
 export function judgeRelease(
   release: Release,
@@ -90,15 +91,19 @@ export function judgeRelease(
     text: `${workflow}: ${what}`,
   });
   const at = runs.findIndex((r) => r.result === "success");
-  const live = runs[at];
+  let live: Push = runs[at];
   if (!live) {
     return say(true, `no release ended in success, runs read: ${runs.length}`);
   }
   if (
-    back && Date.parse(back.completedAt!) > Date.parse(live.completedAt!)
+    back && Date.parse(back.completedAt!) > Date.parse(runs[at].completedAt!)
   ) {
     const to = /\b[0-9a-f]{40}\b/.exec(back.name)?.[0];
-    if (!to || to !== (pushes[0]?.sha ?? live.sha)) {
+    // What main held when it ended: a push after it has the usual wait.
+    const main = pushes.find((p) =>
+      Date.parse(p.createdAt) <= Date.parse(back.completedAt!)
+    ) ?? live;
+    if (!to || to !== main.sha) {
       return say(
         true,
         `live went back to ${
@@ -107,7 +112,7 @@ export function judgeRelease(
           `since ${minute(back.completedAt!)}: ${back.url}`,
       );
     }
-    return say(false, `live runs ${short(to)}, main's newest release commit`);
+    live = { ...main, url: back.url };
   }
   const owed = pushes.filter((p) =>
     p.sha !== live.sha && Date.parse(p.createdAt) > Date.parse(live.createdAt)
@@ -124,7 +129,7 @@ export function judgeRelease(
         `${owed.length}; ` +
         (newest
           ? `job "${job}" of the newest one reads ${newest.result}: ${newest.url}`
-          : `an older release was run again after it: ${live.url}`),
+          : `an older one came live after it: ${live.url}`),
     );
   }
   return say(
