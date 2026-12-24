@@ -116,19 +116,23 @@ export async function readRuns(
   return { runs: runs.sort(newestBy(end)), pushes };
 }
 
+/** An open change as GitHub lists it. */
+interface Pull {
+  number: number;
+  title: string;
+  created_at: string;
+  user: { login: string };
+}
+const byDependabot = (p: Pull) => p.user.login === "dependabot[bot]";
+
 /** The open changes of Dependabot, oldest first. */
 async function readUpdates({ get }: GitHub, repo: string) {
   // Without its settings file it opens no change, and none waiting reads green.
   await get(`/repos/${repo}/contents/.github/dependabot.yml`);
   const open = await get(
     `/repos/${repo}/pulls?state=open&sort=created&direction=asc&per_page=100`,
-  ) as {
-    number: number;
-    title: string;
-    created_at: string;
-    user: { login: string };
-  }[];
-  return open.filter((p) => p.user.login === "dependabot[bot]")
+  ) as Pull[];
+  return open.filter(byDependabot)
     .map(({ number, title, created_at }) => ({
       number,
       title,
@@ -158,8 +162,9 @@ async function readBeside(
     `/repos/${repo}/pulls?state=open&base=${
       encodeURIComponent(main)
     }&per_page=100`,
-  ) as { number: number; title: string }[];
-  const beside = open.filter((p) => p.number !== number);
+  ) as Pull[];
+  // Dependabot makes its own change anew when it no longer merges.
+  const beside = open.filter((p) => p.number !== number && !byDependabot(p));
   if (beside.length > 0) {
     git(
       change,

@@ -89,7 +89,11 @@ const github: GitHub = {
   get: (at) =>
     Promise.resolve(
       at.includes("/pulls?")
-        ? [1, 2, 3].map((number) => ({ number, title: `change ${number}` }))
+        ? [1, 2, 3, 4].map((number) => ({
+          number,
+          title: `change ${number}`,
+          user: { login: number === 4 ? "dependabot[bot]" : "a-person" },
+        }))
         : { default_branch: "main" },
     ),
 };
@@ -109,6 +113,7 @@ beforeAll(() => {
   commit(origin, MAIN);
   open(1, { "src/page.ts": `// a word\n${MAIN["src/page.ts"]}` });
   open(2, { "src/page.ts": `// another word\n${MAIN["src/page.ts"]}` });
+  open(4, { "src/page.ts": `// a new version\n${MAIN["src/page.ts"]}` });
   open(3, {
     "src/b.ts":
       'import { a } from "./a.ts";\nexport const b = 1;\nconsole.log(a);\n',
@@ -122,7 +127,7 @@ beforeAll(() => {
 afterAll(() => folders.forEach((at) => fs.rmSync(at, { recursive: true })));
 
 describe("the blocks of a change, on real trees with the real tools", () => {
-  it("block 2 names the other change and the file they both edit", async () => {
+  it("block 2 names the other change and the file, and none of Dependabot's", async () => {
     const { lines, failed } = await say("tracks", checkout(1));
     expect(failed).toBe(true);
     expect(lines).toEqual([

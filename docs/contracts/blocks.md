@@ -138,8 +138,10 @@ failure; it holds a merge only where the product makes `blocks / change` a
 required check.
 
 - **Block 2** merges the change with every other open one, in git alone. It is
-  red when two of them edit the same lines, and names both and the file. In a
-  merge queue it passes, because the queue tests each change on the one before.
+  red when two of them edit the same lines, and names both and the file. It
+  leaves out Dependabot's changes, which Dependabot makes anew when they no
+  longer merge. In a merge queue it passes, because the queue tests each change
+  on the one before.
 - **Block 7** runs Knip and jscpd. A file or a name that nothing uses is red,
   and so is a copied block. A name that a script or a workflow holds counts as
   used, because Knip does not read those.
