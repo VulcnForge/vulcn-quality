@@ -35,6 +35,7 @@ describe("the settings", () => {
   it("reads the blocks of the week and of a change", () => {
     const change = {
       borrowed: { max_wait_days: 14 },
+      checks: { max_minutes: 5, keep: { "a test": "money" } },
       tracks: true,
       unused: { names: "knip.json", copies: "copies.json", paths: ["src"] },
     };
@@ -103,6 +104,17 @@ describe("the settings", () => {
       "a wait of no days",
       file({ borrowed: { max_wait_days: "14" } }),
       "max_wait_days",
+    ],
+    ["checks with no limit", file({ checks: { keep: {} } }), "max_minutes"],
+    [
+      "a check kept for no risk",
+      file({ checks: { max_minutes: 5, keep: { "a test": "" } } }),
+      "checks.keep.a test",
+    ],
+    [
+      "a list of checks",
+      file({ checks: { max_minutes: 5, keep: ["a test"] } }),
+      "checks.keep",
     ],
     ["a word for the open changes", file({ tracks: "yes" }), "tracks"],
     [

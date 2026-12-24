@@ -14,7 +14,8 @@ const block = (name: string) =>
   "\n  return rows;\n}\n";
 
 const MAIN = {
-  "deno.json": "{}",
+  // A word that a settings file holds by chance is no use of a name.
+  "deno.json": '{ "old": 1 }',
   "knip.json": JSON.stringify({
     entry: ["src/*_test.ts"],
     project: ["src/*.ts"],
@@ -86,12 +87,14 @@ function checkout(number?: number): Checkout {
 }
 
 const github: GitHub = {
+  ask: () => Promise.reject(new Error("not asked")),
   get: (at) =>
     Promise.resolve(
       at.includes("/pulls?")
-        ? [1, 2, 3, 4].map((number) => ({
+        ? [1, 2, 3, 4, 5].map((number) => ({
           number,
           title: `change ${number}`,
+          draft: number === 5,
           user: { login: number === 4 ? "dependabot[bot]" : "a-person" },
         }))
         : { default_branch: "main" },
@@ -114,6 +117,7 @@ beforeAll(() => {
   open(1, { "src/page.ts": `// a word\n${MAIN["src/page.ts"]}` });
   open(2, { "src/page.ts": `// another word\n${MAIN["src/page.ts"]}` });
   open(4, { "src/page.ts": `// a new version\n${MAIN["src/page.ts"]}` });
+  open(5, { "src/page.ts": `// not ready\n${MAIN["src/page.ts"]}` });
   open(3, {
     "src/b.ts":
       'import { a } from "./a.ts";\nexport const b = 1;\nconsole.log(a);\n',
@@ -127,13 +131,21 @@ beforeAll(() => {
 afterAll(() => folders.forEach((at) => fs.rmSync(at, { recursive: true })));
 
 describe("the blocks of a change, on real trees with the real tools", () => {
-  it("block 2 names the other change and the file, and none of Dependabot's", async () => {
-    const { lines, failed } = await say("tracks", checkout(1));
-    expect(failed).toBe(true);
-    expect(lines).toEqual([
-      "ALARM block-2 #1 and #2 (change 2) both edit src/page.ts, " +
-      "and only one of them merges as it stands",
-    ]);
+  it("block 2 is red on the newer of two that collide, no draft and none of Dependabot's named", async () => {
+    expect(await say("tracks", checkout(2))).toEqual({
+      lines: [
+        "ALARM block-2 #2 collides with an older open change: " +
+        "#1 (change 1) in src/page.ts",
+      ],
+      failed: true,
+    });
+    expect(await say("tracks", checkout(1))).toEqual({
+      lines: [
+        "GREEN block-2 open changes beside #1: 2, and it goes before the " +
+        "newer ones that collide: #2 (change 2) in src/page.ts",
+      ],
+      failed: false,
+    });
   });
 
   it("block 2 is green for a change that every other one merges with", async () => {

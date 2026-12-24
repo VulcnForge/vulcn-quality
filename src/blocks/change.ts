@@ -35,17 +35,22 @@ export interface Beside {
   collides: string[];
 }
 
+/** Of two changes that collide the newer one is red, so that one can merge. */
 export function judgeTracks(change: number, beside: Beside[]): Finding {
   const hit = beside.filter((b) => b.collides.length > 0);
-  const red = hit.length > 0;
+  const older = hit.filter((b) => b.number < change);
+  const named = (pairs: Beside[]) =>
+    pairs.map((b) => `#${b.number} (${b.title}) in ${b.collides.join(", ")}`)
+      .join("; ");
+  const red = older.length > 0;
   return {
     block: "block-2",
     red,
     text: red
-      ? hit.map((b) =>
-        `#${change} and #${b.number} (${b.title}) both edit ` +
-        `${b.collides.join(", ")}, and only one of them merges as it stands`
-      ).join("; ")
-      : `open changes beside #${change}: ${beside.length}, each merges with it`,
+      ? `#${change} collides with an older open change: ${named(older)}`
+      : `open changes beside #${change}: ${beside.length}, ` +
+        (hit.length > 0
+          ? `and it goes before the newer ones that collide: ${named(hit)}`
+          : "each merges with it"),
   };
 }

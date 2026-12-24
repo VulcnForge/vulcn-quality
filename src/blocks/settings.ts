@@ -35,6 +35,11 @@ export interface Settings {
   tracks?: boolean;
   /** `max_wait_days`: how long an update of a borrowed part may stay open. */
   borrowed?: { max_wait_days: number };
+  /**
+   * `max_minutes`: how long a required check may take; `keep`: a required check
+   * that finds little, and the risk it is kept for.
+   */
+  checks?: { max_minutes: number; keep: Record<string, string> };
   /** Knip's and jscpd's own settings files; `paths`: where copies are sought. */
   unused?: { names: string; copies: string; paths: string[] };
 }
@@ -167,6 +172,18 @@ function readBorrowed(value: unknown): Settings["borrowed"] {
   return { max_wait_days: positive(borrowed, "max_wait_days", "borrowed") };
 }
 
+function readChecks(value: unknown): Settings["checks"] {
+  const checks = row(value, "checks", ["max_minutes", "keep"]);
+  const names = Object.keys(checks.keep ?? {});
+  const keep = row(checks.keep ?? {}, "checks.keep", names);
+  return {
+    max_minutes: positive(checks, "max_minutes", "checks"),
+    keep: Object.fromEntries(
+      names.map((name) => [name, text(keep, name, "checks.keep")]),
+    ),
+  };
+}
+
 function readUnused(value: unknown): Settings["unused"] {
   const unused = row(value, "unused", ["names", "copies", "paths"]);
   return {
@@ -184,6 +201,7 @@ export function parseSettings(raw: unknown): Settings {
     "live",
     "tracks",
     "borrowed",
+    "checks",
     "unused",
   ]);
   const taken = <T>(value: unknown, read: (value: unknown) => T) =>
@@ -204,6 +222,7 @@ export function parseSettings(raw: unknown): Settings {
     live: taken(file.live, readLive),
     tracks: taken(file.tracks, (value) => yes(value, "tracks")),
     borrowed: taken(file.borrowed, readBorrowed),
+    checks: taken(file.checks, readChecks),
     unused: taken(file.unused, readUnused),
   };
 }

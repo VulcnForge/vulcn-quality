@@ -28,9 +28,10 @@ criticality, instead of bespoke per-project QC.
 - **Blocks** (`src/blocks/`, `.github/workflows/blocks*.yml`): the shared
   building blocks a product takes by its calling files and one settings file.
   They read the caller's record in GitHub and its changes: whether what is live
-  is right and is what main holds, whether borrowed parts are current, and
-  whether a change collides with another or adds unused or copied code.
-  Contract: `docs/contracts/blocks.md`.
+  is right and is what main holds, whether borrowed parts are current, whether
+  each required check earns its place in time, and whether a change collides
+  with another or adds unused or copied code. Contract:
+  `docs/contracts/blocks.md`.
 
 Consumption is at arm's length: a consumer pins the git dep
 (`"@vulcn/quality": "github:VulcnForge/vulcn-quality#vX.Y.Z"`), imports a surface
@@ -142,7 +143,8 @@ they never run on this repo's PRs and are not checks here.
 npm ci                 # install (lockfile)
 npm run lint           # eslint .
 npm run typecheck      # tsc --noEmit
-npm test               # vitest run (unit tests, browser-free)
+npm test               # vitest run (unit tests, browser-free); it first installs
+                       # the tools of src/blocks/tools from the network
 
 # Branch (WO-tracked) — allocate slug atomically, then branch
 SLUG=$(~/projects/vulcn/manifold/bin/next-slug.sh)
