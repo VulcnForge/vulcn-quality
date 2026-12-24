@@ -126,9 +126,10 @@ export async function findings(
       found.push(judgeReading(reading, runs, now));
     }
   } else if (settings.live) {
-    const { release } = settings.live;
-    const runs = await readRuns(github, repo, main, release, "created_at");
-    found.push(judgeRelease(release, runs, now));
+    for (const release of settings.live.releases) {
+      const runs = await readRuns(github, repo, main, release, "created_at");
+      found.push(judgeRelease(release, runs, now));
+    }
   }
   return found.map((f) =>
     applyOutsideCauses(f, settings.answer.outside_causes, now)

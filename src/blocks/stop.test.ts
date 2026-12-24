@@ -244,12 +244,12 @@ describe("what a change is told", () => {
 describe("the settings", () => {
   it("reads both blocks and leaves the others' names alone", () => {
     const read = parseSettings(settings({}, {
-      live: { release: RELEASE, back: "release the commit before" },
+      live: { releases: [RELEASE], back: "release the commit before" },
       unused: { copies_max_percent: 1 },
     }));
     expect(read.answer.readings).toEqual([READING]);
     expect(read.answer.outside_causes).toEqual([]);
-    expect(read.live?.release).toEqual(RELEASE);
+    expect(read.live?.releases).toEqual([RELEASE]);
   });
 
   it.each([
@@ -291,7 +291,7 @@ describe("the settings", () => {
     [
       "a release with no wait",
       settings({}, {
-        live: { release: { workflow: "release.yml", job: "release" } },
+        live: { releases: [{ workflow: "release.yml", job: "release" }] },
       }),
     ],
   ])("refuses %s", (_what, raw) => {

@@ -25,11 +25,11 @@ repair label merges. The product makes the check required; GitHub does the rest.
   was skipped. Only `success` is green.
 - **Block 1** is green when the newest finished run of each reading on main
   ended `success` inside its age.
-- **Block 3** counts each push run of the release workflow as a commit that owes
+- **Block 3** counts each push run of a release workflow as a commit that owes
   a release. The newest success delivers every commit before it. A commit that
   has been owed for longer than the wait is red, whether its release failed, was
-  skipped, was cancelled or never started. So the release workflow must run on
-  push to main.
+  skipped, was cancelled or never started. So a release workflow must run
+  on push to main.
 - **The settings are read from the default branch**, so a change cannot switch
   off the stop for itself.
 - **It fails closed.** A record or a settings file that cannot be read fails the
@@ -77,7 +77,8 @@ answer: # block 1
     - { workflow: live-answer.yml, job: answer, max_age_hours: 26 }
   outside_causes: []
 live: # block 3
-  release: { workflow: release.yml, job: release, max_wait_minutes: 60 }
+  releases:
+    - { workflow: release.yml, job: release, max_wait_minutes: 60 }
   back: "revert the change; its merge releases the version before"
 ```
 

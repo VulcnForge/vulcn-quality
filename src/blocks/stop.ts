@@ -34,7 +34,7 @@ export interface Settings {
     refuses: boolean;
     outside_causes: OutsideCause[];
   };
-  live?: { release: Release; back?: string };
+  live?: { releases: Release[]; back?: string };
 }
 
 /** One run of a product's workflow, with the result of the one job named. */
@@ -154,19 +154,21 @@ export function parseSettings(raw: unknown): Settings {
     },
   };
   if (file.live !== undefined) {
-    const live = row(file.live, "live", ["release", "back"]);
-    const at = "live.release";
-    const release = row(live.release, at, [
-      "workflow",
-      "job",
-      "max_wait_minutes",
-    ]);
+    const live = row(file.live, "live", ["releases", "back"]);
+    const releases = list(live.releases, "live.releases").map((r, i) => {
+      const at = `live.releases[${i}]`;
+      const fields = row(r, at, ["workflow", "job", "max_wait_minutes"]);
+      return {
+        workflow: text(fields, "workflow", at),
+        job: text(fields, "job", at),
+        max_wait_minutes: positive(fields, "max_wait_minutes", at),
+      };
+    });
+    if (releases.length === 0) {
+      throw new Error("settings: live.releases names no release");
+    }
     settings.live = {
-      release: {
-        workflow: text(release, "workflow", at),
-        job: text(release, "job", at),
-        max_wait_minutes: positive(release, "max_wait_minutes", at),
-      },
+      releases,
       ...(live.back === undefined ? {} : { back: text(live, "back", "live") }),
     };
   }
@@ -256,8 +258,10 @@ export function judgeRelease(
       ...base,
       red: true,
       since: first.createdAt,
-      text: `live is behind main since ${minute(first.createdAt)}, releases ` +
-        `owed: ${owed.length}; job "${release.job}" of the newest one reads ` +
+      text:
+        `${release.workflow}: live is behind main since ${
+          minute(first.createdAt)
+        }, releases owed: ${owed.length}; job "${release.job}" of the newest one reads ` +
         `${owed[0].result}: ${owed[0].url}`,
     };
   }
@@ -265,9 +269,11 @@ export function judgeRelease(
     ...base,
     red: false,
     since: null,
-    text: `live runs ${live.sha.slice(0, 8)}, released at ${
-      minute(live.completedAt ?? live.createdAt)
-    }${first ? `; releases on their way: ${owed.length}` : ""}`,
+    text: `${release.workflow}: live runs ${
+      live.sha.slice(0, 8)
+    }, released at ${minute(live.completedAt ?? live.createdAt)}${
+      first ? `; releases on their way: ${owed.length}` : ""
+    }`,
   };
 }
 
