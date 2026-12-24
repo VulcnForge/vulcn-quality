@@ -53,27 +53,40 @@ export function collisions(repo: string, ours: string, theirs: string) {
 const CODE = ["ts", "tsx", "mts", "js", "jsx", "mjs", "cjs"];
 
 /**
- * What the scripts, workflows and images of a product name: Knip does not read
+ * What each script, workflow and image of a product names: Knip does not read
  * them. A code file they name is started from there, and may stand behind a
  * variable: `$ROOT/src/a.ts`.
  */
-function namedByScripts(tree: string) {
+function readScripts(tree: string): { files: string[]; words: Set<string> }[] {
   const { out } = run(
     "git",
-    ["grep", "-hI", "", "--", ...[...CODE, "md", "sql"].map((e) => `:!*.${e}`)],
+    [
+      "grep",
+      "-I",
+      "--null",
+      "",
+      "--",
+      ...[...CODE, "md", "sql"].map((e) => `:!*.${e}`),
+    ],
     tree,
     [0, 1],
   );
+  const scripts: Record<string, string> = {};
+  for (const line of out.split("\n")) {
+    const [script, text] = line.split("\0");
+    if (text) scripts[script] = `${scripts[script] ?? ""}${text}\n`;
+  }
   const code = new Set(
     git(tree, "ls-files", ...CODE.map((end) => `*.${end}`)).split("\n"),
   );
-  const paths = out.match(/[\w@./-]+\.[cm]?[jt]sx?\b/g) ?? [];
-  const files = [...new Set(paths)].flatMap((name) => {
-    const parts = path.normalize(name).split("/");
-    const ends = parts.map((_, i) => parts.slice(i).join("/"));
-    return ends.find((end) => code.has(end)) ?? [];
-  });
-  return { files, words: new Set(out.match(/[\w$]+/g)) };
+  return Object.values(scripts).map((text) => ({
+    files: (text.match(/[\w@./-]+\.[cm]?[jt]sx?\b/g) ?? []).flatMap((name) => {
+      const parts = path.normalize(name).split("/");
+      const ends = parts.map((_, i) => parts.slice(i).join("/"));
+      return ends.find((end) => code.has(end)) ?? [];
+    }),
+    words: new Set(text.match(/[\w$]+/g)),
+  }));
 }
 
 interface KnipFile {
@@ -92,11 +105,14 @@ export function unusedNames(
 ): string[] {
   const own = JSON.parse(fs.readFileSync(config, "utf8"));
   const entry = own.entry as string[];
-  const scripts = namedByScripts(tree);
+  const scripts = readScripts(tree);
   const whole = path.join(work, "knip.json");
   fs.writeFileSync(
     whole,
-    JSON.stringify({ ...own, entry: entry.concat(scripts.files) }),
+    JSON.stringify({
+      ...own,
+      entry: entry.concat(scripts.flatMap((s) => s.files)),
+    }),
   );
   const manifest = path.join(tree, "package.json");
   // Knip needs one; a product that runs on Deno has none.
@@ -117,11 +133,14 @@ export function unusedNames(
   const { issues } = JSON.parse(out) as { issues: KnipFile[] };
   const outside = (file: string) =>
     entry.some((glob) => path.matchesGlob(file, glob));
+  // A script takes a name out of a file, so it names both.
+  const taken = (file: string, name: string) =>
+    scripts.some((s) => s.files.includes(file) && s.words.has(name));
   return issues.filter(({ file }) => !outside(file))
     .flatMap(({ file, ...kinds }) =>
       Object.entries(kinds).flatMap(([kind, names]) =>
         (names as { name: string }[])
-          .filter(({ name }) => !scripts.words.has(name))
+          .filter(({ name }) => !taken(file, name))
           .map(({ name }) =>
             kind === "files" ? `${file} (whole file)` : `${file} ${name}`
           )
