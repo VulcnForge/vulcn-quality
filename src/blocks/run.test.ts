@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseSettings } from "./judge.ts";
-import { findings, type Get, readRuns } from "./run.ts";
+import { findings, type GitHub, readChanges, readRuns } from "./run.ts";
+import { parseSettings } from "./settings.ts";
 
 const REPO = "owner/product";
 const ROOT = path.resolve(
@@ -32,12 +32,9 @@ const apiJob = (name: string, conclusion: string | null, at = "09:00") => ({
 });
 
 /** Answers by the first key found in the path; a path with no answer throws. */
-function github(
-  answers: Record<string, unknown>,
-): { get: Get; read: string[] } {
+function github(answers: Record<string, unknown>, pages: unknown[] = []) {
   const read: string[] = [];
-  return {
-    read,
+  const world: GitHub = {
     get(at) {
       read.push(at);
       const key = Object.keys(answers).find((k) => at.includes(k));
@@ -45,37 +42,39 @@ function github(
         ? Promise.reject(new Error(`no answer for ${at}`))
         : Promise.resolve(answers[key]);
     },
+    ask: (_query, { after }) => Promise.resolve(pages[Number(after ?? 0)]),
   };
+  return { world, read };
 }
 
 describe("reading GitHub's record", () => {
   it("reads the job and not the run: a green run that skipped its job is no success", async () => {
-    const { get, read } = github({
+    const { world, read } = github({
       "release.yml/runs": { workflow_runs: [apiRun(3), apiRun(2), apiRun(1)] },
       "runs/3/jobs": {
         jobs: [apiJob("before", "success"), apiJob("release", "skipped")],
       },
       "runs/2/jobs": { jobs: [apiJob("release", "success")] },
     });
-    const { runs } = await readRuns(get, REPO, "main", WHAT);
+    const { runs } = await readRuns(world, REPO, "main", WHAT);
     expect(runs.map((r) => r.result)).toEqual(["skipped", "success"]);
     // It stops at the first success, so run 1 costs no call.
     expect(read.some((at) => at.includes("runs/1/"))).toBe(false);
   });
 
   it("leaves out runs of changes, whose branch may be called main too", async () => {
-    const { get } = github({
+    const { world } = github({
       "release.yml/runs": {
         workflow_runs: [apiRun(2, { event: "pull_request" }), apiRun(1)],
       },
       "runs/1/jobs": { jobs: [apiJob("release", "success")] },
     });
-    const { runs } = await readRuns(get, REPO, "main", WHAT);
+    const { runs } = await readRuns(world, REPO, "main", WHAT);
     expect(runs.map((r) => r.url)).toEqual(["https://example.test/1"]);
   });
 
   it("orders by the last start, never by the time GitHub last touched a run", async () => {
-    const { get } = github({
+    const { world } = github({
       "release.yml/runs": {
         workflow_runs: [
           apiRun(3),
@@ -91,13 +90,13 @@ describe("reading GitHub's record", () => {
       "runs/3/jobs": { jobs: [apiJob("release", "success")] },
       "runs/2/jobs": { jobs: [apiJob("release", "failure")] },
     });
-    const { runs, pushes } = await readRuns(get, REPO, "main", WHAT);
+    const { runs, pushes } = await readRuns(world, REPO, "main", WHAT);
     expect(runs.map((r) => r.url.slice(-1))).toEqual(["2", "3"]);
     expect(pushes.map((p) => p.url.slice(-1))).toEqual(["3", "1", "2"]);
   });
 
   it("keeps the last finished attempt while a run is run again", async () => {
-    const { get } = github({
+    const { world } = github({
       "release.yml/runs": { workflow_runs: [apiRun(1, { conclusion: null })] },
       "runs/1/jobs": {
         jobs: [
@@ -107,18 +106,18 @@ describe("reading GitHub's record", () => {
         ],
       },
     });
-    const { runs: [run] } = await readRuns(get, REPO, "main", WHAT);
+    const { runs: [run] } = await readRuns(world, REPO, "main", WHAT);
     expect(run.result).toBe("failure");
   });
 
   it("tells a job that has not started from one the run does not have", async () => {
-    const { get } = github({
+    const { world } = github({
       "release.yml/runs": {
         workflow_runs: [apiRun(2, { conclusion: null }), apiRun(1)],
       },
       "runs/": { jobs: [apiJob("other", "success")] },
     });
-    const { runs } = await readRuns(get, REPO, "main", WHAT);
+    const { runs } = await readRuns(world, REPO, "main", WHAT);
     expect(runs.map((r) => r.result)).toEqual(["running", "absent"]);
   });
 });
@@ -142,7 +141,7 @@ describe("from the record to the findings", () => {
       }],
     },
   });
-  const world = github({
+  const { world } = github({
     "answer.yml/runs": { workflow_runs: [apiRun(4, { event: "schedule" })] },
     "runs/4/jobs": { jobs: [apiJob("answer", "failure")] },
     "release.yml/runs": { workflow_runs: [apiRun(1)] },
@@ -156,43 +155,141 @@ describe("from the record to the findings", () => {
     "runs/6/jobs": { jobs: [apiJob("back", "failure", "06:10")] },
     "runs/5/jobs": { jobs: [apiJob("back", "success", "05:10")] },
   });
-  const read = (command: string, get = world.get) =>
-    findings(command, get, REPO, "main", settings, "2030-01-10T12:00:00Z");
+  const read = (command: string, on = world) =>
+    findings(command, on, REPO, "main", settings, "2030-01-10T12:00:00Z");
 
   it("puts the named outside cause on the reading", async () => {
-    const [found] = await read("answer");
-    expect(found.red).toBe(true);
+    const [found] = (await read("answer"))!;
     expect(found.outsideCause?.cause).toBe("a feed");
   });
 
   it("reads the newest way back that ended in success", async () => {
-    const [found] = await read("live");
+    const [found] = (await read("live"))!;
     expect(found.text).toContain(
       "went back to 00000000 since 2030-01-10T05:10Z",
     );
   });
 
   it("throws when GitHub gives no record, so nothing reads green on it", async () => {
-    await expect(read("answer", github({}).get)).rejects.toThrow("no answer");
+    await expect(read("answer", github({}).world)).rejects.toThrow("no answer");
     await expect(read("other")).rejects.toThrow("unknown command");
   });
 });
 
-describe("the shared workflow", () => {
-  const workflow = fs.readFileSync(
-    path.join(ROOT, ".github/workflows/blocks.yml"),
-    "utf8",
-  );
+describe("the week's record", () => {
+  const commit = (...contexts: object[]) => ({
+    commit: { statusCheckRollup: { contexts: { nodes: contexts } } },
+  });
+  const page = (endCursor: string | null, ...nodes: object[]) => ({
+    repository: {
+      pullRequests: {
+        pageInfo: { endCursor, hasNextPage: endCursor !== null },
+        nodes,
+      },
+    },
+  });
+  const queue = (runs: object[] = []) => ({
+    "event=merge_group": { workflow_runs: runs },
+  });
 
-  it("names each block once and runs its own command", () => {
-    const steps = [...workflow.matchAll(/^\s+id: (block-\d)-(\w+)$/gm)];
-    expect(steps.map((m) => m[1])).toEqual(["block-1", "block-3"]);
+  it("reads every commit of each finished change, over every page", async () => {
+    const { world } = github(queue(), [
+      page("1", {
+        number: 2,
+        commits: {
+          nodes: [
+            commit({ name: "tests", conclusion: "FAILURE" }, {
+              context: "review",
+              state: "PENDING",
+            }),
+            commit({ name: "tests", conclusion: "SUCCESS" }, {
+              name: "late",
+              conclusion: null,
+            }),
+          ],
+        },
+      }),
+      page(null, {
+        number: 1,
+        commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+      }),
+    ]);
+    expect(await readChanges(world, REPO, "main")).toEqual([
+      { number: 2, reported: ["tests", "review"], red: ["tests"] },
+      { number: 1, reported: [], red: [] },
+    ]);
+  });
+
+  it("puts a red of the merge queue on its change", async () => {
+    const { world } = github({
+      ...queue([
+        apiRun(7, { head_branch: "gh-readonly-queue/main/pr-2-abc" }),
+        apiRun(8, { head_branch: "gh-readonly-queue/main/pr-99-abc" }),
+      ]),
+      "runs/7/jobs": {
+        jobs: [apiJob("tests", "failure"), apiJob("lint", "success")],
+      },
+    }, [page(null, { number: 2, commits: { nodes: [] } })]);
+    const [change] = await readChanges(world, REPO, "main");
+    expect(change.red).toEqual(["tests"]);
+  });
+
+  const settings = parseSettings({
+    stops_merges: true,
+    borrowed: { max_wait_days: 14 },
+    checks: { keep: {} },
+  });
+  const read = (command: string, answers: Record<string, unknown>) =>
+    findings(
+      command,
+      github(answers).world,
+      REPO,
+      "main",
+      settings,
+      "2030-01-31T12:00:00Z",
+    );
+
+  it("counts Dependabot's open changes and no other", async () => {
+    const pull = (number: number, login: string) => ({
+      number,
+      title: "a part",
+      created_at: "2030-01-01T00:00:00Z",
+      user: { login },
+    });
+    const pulls = {
+      "/pulls?": [pull(1, "a-person"), pull(2, "dependabot[bot]")],
+    };
+    const [found] =
+      (await read("borrowed", { "dependabot.yml": {}, ...pulls }))!;
+    expect(found.text).toContain("1: #2 a part");
+    await expect(read("borrowed", pulls)).rejects.toThrow("dependabot.yml");
+  });
+
+  it("throws when main requires no check, so nothing reads green on it", async () => {
+    await expect(read("checks", { "/branches/main": { protection: {} } }))
+      .rejects.toThrow("main requires no check");
+  });
+
+  it("finds nothing for a block that the settings leave out", async () => {
+    expect(await read("answer", {})).toBeUndefined();
+    expect(await read("live", {})).toBeUndefined();
+  });
+});
+
+describe("the shared workflows", () => {
+  it.each([
+    ["blocks.yml", ["block-1-answer", "block-3-live"]],
+    ["blocks-week.yml", ["block-4-borrowed", "block-6-checks"]],
+  ])("%s names its blocks once, and only reads", (file, blocks) => {
+    const workflow = fs.readFileSync(
+      path.join(ROOT, ".github/workflows", file),
+      "utf8",
+    );
+    const steps = [...workflow.matchAll(/^\s+id: (block-\d-(\w+))$/gm)];
+    expect(steps.map((m) => m[1])).toEqual(blocks);
     for (const [, , command] of steps) {
       expect(workflow).toContain(`run: node src/blocks/run.ts ${command}\n`);
     }
-  });
-
-  it("takes no secret and asks for no right to write", () => {
     expect(workflow).not.toMatch(/secrets\s*[.:[]/);
     expect(workflow).not.toMatch(/:\s*write\b/);
   });

@@ -1,27 +1,29 @@
 /**
- * Reads GitHub's own record of a product for blocks 1 and 3 and prints the
- * verdict of ./judge.ts. Two commands, one for each step of
- * .github/workflows/blocks.yml: `answer` (block 1) and `live` (block 3).
+ * Reads GitHub's own record of a product and prints the verdict of one block.
+ * One command for each step of the shared workflows: `answer` (block 1) and
+ * `live` (block 3) of .github/workflows/blocks.yml, `borrowed` (block 4) and
+ * `checks` (block 6) of .github/workflows/blocks-week.yml.
  * It takes only the job's own GitHub token, and it only reads.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { judgeReading, judgeRelease, type Push, type Run } from "./judge.ts";
+import { applyOutsideCauses, type Finding, report } from "./report.ts";
+import { parseSettings, type Settings } from "./settings.ts";
 import {
-  applyOutsideCauses,
-  type Finding,
-  judgeReading,
-  judgeRelease,
-  parseSettings,
-  type Push,
-  report,
-  type Run,
-  type Settings,
-} from "./judge.ts";
+  type Change,
+  CHANGES_READ,
+  judgeBorrowed,
+  judgeChecks,
+} from "./week.ts";
 
 const RUNS_READ = 100;
 
-export type Get = (path: string) => Promise<unknown>;
+export interface GitHub {
+  get(path: string): Promise<unknown>;
+  ask(query: string, variables: Record<string, unknown>): Promise<unknown>;
+}
 
 interface ApiRun {
   id: number;
@@ -72,7 +74,7 @@ function atJob(run: ApiRun, jobs: ApiJob[], name: string): Run {
  * `updated_at`, which GitHub moves on runs that ended months ago.
  */
 export async function readRuns(
-  get: Get,
+  { get }: GitHub,
   repo: string,
   main: string,
   what: { workflow: string; job: string },
@@ -105,30 +107,188 @@ export async function readRuns(
   return { runs, pushes };
 }
 
+/** The required checks of the main branch, as GitHub holds them. */
+async function readRequired(
+  { get }: GitHub,
+  repo: string,
+  main: string,
+): Promise<string[]> {
+  const { protection } = await get(
+    `/repos/${repo}/branches/${encodeURIComponent(main)}`,
+  ) as {
+    protection?: { required_status_checks?: { contexts?: string[] } };
+  };
+  const required = protection?.required_status_checks?.contexts ?? [];
+  if (required.length === 0) throw new Error(`${main} requires no check`);
+  return required;
+}
+
+const FINISHED_CHANGES =
+  `query($owner: String!, $name: String!, $main: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 10, after: $after, baseRefName: $main,
+      states: [MERGED, CLOSED], orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { endCursor hasNextPage }
+      nodes { number commits(last: 30) { nodes { commit { statusCheckRollup {
+        contexts(first: 100) { nodes {
+          ... on CheckRun { name conclusion }
+          ... on StatusContext { context state }
+        } } } } } } }
+    }
+  }
+}`;
+
+interface ApiContext {
+  name?: string;
+  conclusion?: string | null;
+  context?: string;
+  state?: string;
+}
+
+interface ApiChanges {
+  repository: {
+    pullRequests: {
+      pageInfo: { endCursor: string | null; hasNextPage: boolean };
+      nodes: {
+        number: number;
+        commits: {
+          nodes: {
+            commit: {
+              statusCheckRollup: { contexts: { nodes: ApiContext[] } } | null;
+            };
+          }[];
+        };
+      }[];
+    };
+  };
+}
+
+const RED = ["FAILURE", "ERROR", "TIMED_OUT"];
+
+/** The newest finished changes, merged or closed, newest first. */
+export async function readChanges(
+  github: GitHub,
+  repo: string,
+  main: string,
+): Promise<Change[]> {
+  const [owner, name] = repo.split("/");
+  const changes: Change[] = [];
+  for (let after: string | null = null; changes.length < CHANGES_READ;) {
+    const answer = await github.ask(FINISHED_CHANGES, {
+      owner,
+      name,
+      main,
+      after,
+    }) as ApiChanges;
+    const { nodes, pageInfo } = answer.repository.pullRequests;
+    changes.push(...nodes.map((change) => {
+      const checks = change.commits.nodes.flatMap(({ commit }) =>
+        commit.statusCheckRollup?.contexts.nodes ?? []
+      ).map((c) => ({
+        name: c.name ?? c.context ?? "",
+        result: c.conclusion ?? c.state ?? "",
+      })).filter((c) => c.result !== "");
+      return {
+        number: change.number,
+        reported: [...new Set(checks.map((c) => c.name))],
+        red: [
+          ...new Set(
+            checks.filter((c) => RED.includes(c.result)).map((c) => c.name),
+          ),
+        ],
+      };
+    }));
+    if (!pageInfo.hasNextPage) break;
+    after = pageInfo.endCursor;
+  }
+  await addQueueReds(github, repo, changes);
+  return changes;
+}
+
+/** A merge queue tests a commit of its own, so its reds stand on no change. */
+async function addQueueReds(
+  { get }: GitHub,
+  repo: string,
+  changes: Change[],
+): Promise<void> {
+  const { workflow_runs } = await get(
+    `/repos/${repo}/actions/runs?event=merge_group&status=failure&per_page=100`,
+  ) as { workflow_runs: (ApiRun & { head_branch: string })[] };
+  for (const run of workflow_runs) {
+    const number = Number(/\/pr-(\d+)-/.exec(run.head_branch)?.[1]);
+    const change = changes.find((c) => c.number === number);
+    if (!change) continue;
+    const { jobs } = await get(
+      `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`,
+    ) as { jobs: ApiJob[] };
+    for (const job of jobs) {
+      const red = job.conclusion === "failure" ||
+        job.conclusion === "timed_out";
+      if (red && !change.red.includes(job.name)) change.red.push(job.name);
+    }
+  }
+}
+
+/** The open changes of Dependabot, oldest first. */
+async function readUpdates({ get }: GitHub, repo: string) {
+  // Without its settings file it opens no change, and none waiting reads green.
+  await get(`/repos/${repo}/contents/.github/dependabot.yml`);
+  const open = await get(
+    `/repos/${repo}/pulls?state=open&sort=created&direction=asc&per_page=100`,
+  ) as {
+    number: number;
+    title: string;
+    created_at: string;
+    user: { login: string };
+  }[];
+  return open.filter((p) => p.user.login === "dependabot[bot]")
+    .map(({ number, title, created_at }) => ({
+      number,
+      title,
+      createdAt: created_at,
+    }));
+}
+
+/** What one block finds; undefined when the settings leave the block out. */
 export async function findings(
   command: string,
-  get: Get,
+  github: GitHub,
   repo: string,
   main: string,
   settings: Settings,
   now: string,
-): Promise<Finding[]> {
+): Promise<Finding[] | undefined> {
+  const { answer, live, borrowed, checks } = settings;
   const found: Finding[] = [];
-  if (command === "answer") {
-    for (const reading of settings.answer.readings) {
-      const { runs } = await readRuns(get, repo, main, reading);
-      found.push(judgeReading(reading, runs, now));
-    }
-  } else if (command === "live") {
-    for (const release of settings.live?.releases ?? []) {
-      const { runs, pushes } = await readRuns(get, repo, main, release);
-      const back = release.way_back &&
-        (await readRuns(get, repo, main, release.way_back)).runs
-          .find((r) => r.result === "success");
-      found.push(judgeRelease(release, runs, pushes, now, back));
-    }
-  } else {
-    throw new Error(`unknown command: ${command}`);
+  switch (command) {
+    case "answer":
+      if (!answer) return undefined;
+      for (const reading of answer.readings) {
+        const { runs } = await readRuns(github, repo, main, reading);
+        found.push(judgeReading(reading, runs, now));
+      }
+      break;
+    case "live":
+      if (!live) return undefined;
+      for (const release of live.releases) {
+        const { runs, pushes } = await readRuns(github, repo, main, release);
+        const back = release.way_back &&
+          (await readRuns(github, repo, main, release.way_back)).runs
+            .find((r) => r.result === "success");
+        found.push(judgeRelease(release, runs, pushes, now, back));
+      }
+      break;
+    case "borrowed":
+      return borrowed &&
+        [judgeBorrowed(borrowed, await readUpdates(github, repo), now)];
+    case "checks":
+      return checks && judgeChecks(
+        checks,
+        await readRequired(github, repo, main),
+        await readChanges(github, repo, main),
+      );
+    default:
+      throw new Error(`unknown command: ${command}`);
   }
   return found.map((f) => applyOutsideCauses(f, settings.outside_causes, now));
 }
@@ -140,32 +300,44 @@ function need(name: string): string {
 }
 
 async function main(command: string): Promise<boolean> {
-  const url = need("GITHUB_API_URL");
   const headers = {
     accept: "application/vnd.github+json",
     authorization: `Bearer ${need("GITHUB_TOKEN")}`,
     "user-agent": "blocks",
     "x-github-api-version": "2022-11-28",
   };
-  const get: Get = async (at) => {
-    const answer = await fetch(`${url}${at}`, { headers });
+  const read = async (url: string, init: RequestInit = {}) => {
+    const answer = await fetch(url, { ...init, headers });
     if (!answer.ok) {
-      throw new Error(`GitHub answered ${answer.status} to ${at}`);
+      throw new Error(`GitHub answered ${answer.status} to ${url}`);
     }
     return await answer.json();
+  };
+  const github: GitHub = {
+    get: (at) => read(`${need("GITHUB_API_URL")}${at}`),
+    ask: async (query, variables) => {
+      const { data, errors } = await read(need("GITHUB_GRAPHQL_URL"), {
+        method: "POST",
+        body: JSON.stringify({ query, variables }),
+      });
+      if (errors) throw new Error(`GitHub answered ${JSON.stringify(errors)}`);
+      return data;
+    },
   };
   const settings = parseSettings(JSON.parse(
     fs.readFileSync(path.join(need("RUNNER_TEMP"), "settings.json"), "utf8"),
   ));
   const repo = need("GITHUB_REPOSITORY");
-  const { default_branch: branch } = await get(`/repos/${repo}`) as {
+  const { default_branch: branch } = await github.get(`/repos/${repo}`) as {
     default_branch: string;
   };
   const now = new Date().toISOString();
-  const { lines, failed } = report(
-    await findings(command, get, repo, branch, settings, now),
-    settings,
-  );
+  const found = await findings(command, github, repo, branch, settings, now);
+  if (!found) {
+    console.log(`OFF ${command}: the settings leave this block out`);
+    return false;
+  }
+  const { lines, failed } = report(found, settings);
   lines.forEach((line) => console.log(line));
   return failed;
 }

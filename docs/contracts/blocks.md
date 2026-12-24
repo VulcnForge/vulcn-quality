@@ -1,19 +1,23 @@
 # Contract — the shared blocks
 
-**This is the source of truth** for `.github/workflows/blocks.yml`: seven
-building blocks that a product takes by one calling file and one settings file.
-The workflow and its logic (`src/blocks/`) live here once. A product holds them
-at one fixed commit and moves by its own change.
+**This is the source of truth** for `.github/workflows/blocks*.yml`: seven
+building blocks that a product takes by its calling files and one settings file.
+The workflows and their logic (`src/blocks/`) live here once. A product holds
+them at one fixed commit and moves by its own change.
 
-| Block | What it holds                                    | Its step here    |
-| ----- | ------------------------------------------------ | ---------------- |
-| 1     | A known right answer on the live product         | `block-1-answer` |
-| 2     | Changes made side by side do not collide         | not built        |
-| 3     | What is live is what main holds, with a way back | `block-3-live`   |
-| 4     | Borrowed parts are kept current                  | not built        |
-| 5     | One small codebase with its boundaries           | not built        |
-| 6     | Few checks, each with its use                    | not built        |
-| 7     | Unused and copied code is removed                | not built        |
+| Block | What it holds                                    | Its step           | Its workflow      |
+| ----- | ------------------------------------------------ | ------------------ | ----------------- |
+| 1     | A known right answer on the live product         | `block-1-answer`   | `blocks.yml`      |
+| 2     | Changes made side by side do not collide         | not built          |                   |
+| 3     | What is live is what main holds, with a way back | `block-3-live`     | `blocks.yml`      |
+| 4     | Borrowed parts are kept current                  | `block-4-borrowed` | `blocks-week.yml` |
+| 5     | One small codebase with its boundaries           | not built          |                   |
+| 6     | Few checks, each with its use                    | `block-6-checks`   | `blocks-week.yml` |
+| 7     | Unused and copied code is removed                | not built          |                   |
+
+Each block reads its own part of the settings file. A block that the file leaves
+out prints `OFF` and passes; a name that the contract does not know ends the run
+in failure. A red block prints exactly one line that starts `ALARM`.
 
 ## Blocks 1 and 3 (the job `live`)
 
@@ -38,8 +42,7 @@ than the product allows.
   again.
 - **They fail closed.** A record or a settings file that cannot be read ends the
   run in failure.
-- **The log** holds one `ALARM` line for each red block, with the minute it
-  turned red.
+- **The `ALARM` line** holds the minute the block turned red.
 
 **What stops merges is not here.** The merge tools already hold every merge
 while a `deploy-*.yml` workflow that runs on push to main ended in failure
@@ -95,6 +98,50 @@ live: # block 3
    prints its `ALARM` line and the run stays green.
 2. Read that day's lines, then set `stops_merges: true`.
 3. Break each block on purpose once, and find its `ALARM` line.
+
+## Blocks 4 and 6 (the job `week`)
+
+They run once a week and hold no merge. A red one ends the run in failure, and
+the product's owner acts on its line.
+
+- **Block 4** counts Dependabot's open changes. One that waits longer than the
+  product allows is red. A product with no `.github/dependabot.yml` is red too,
+  because nothing would ever be offered there.
+- **Block 6** reads the newest 100 finished changes, merged or closed, and each
+  required check of the main branch on them. A check earns its place when it was
+  the only red required check on a change: without it, that fault had passed.
+  One that never was is red, until it is dropped or its risk stands in the
+  settings. A check that has seen fewer than 100 changes is not judged yet. A
+  name in the settings that is not a required check is red.
+
+The calling file, `.github/workflows/blocks-week.yml` in the product:
+
+```yaml
+name: blocks-week
+on:
+  schedule:
+    - cron: "17 10 * * 1"
+  workflow_dispatch:
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+  statuses: read
+jobs:
+  blocks:
+    uses: VulcnForge/vulcn-quality/.github/workflows/blocks-week.yml@<full commit>
+```
+
+Its part of the settings file:
+
+```yaml
+borrowed: # block 4
+  max_wait_days: 14 # one missed week
+checks: # block 6
+  keep: # a required check, and the risk it is kept for
+    secret-scan: "a key in the history cannot be taken back"
+```
 
 ## A red the product did not cause
 
