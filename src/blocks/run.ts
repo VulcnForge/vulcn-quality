@@ -190,7 +190,7 @@ function atCheck(one: ApiContext): Check[] {
   if (!result) return [];
   const { startedAt, completedAt } = one;
   // One that was skipped or cancelled does not say how long it takes.
-  const ran = result === "SUCCESS" || result === "FAILURE";
+  const ran = ["SUCCESS", "FAILURE", "TIMED_OUT"].includes(result);
   return [{
     name: one.name ?? one.context ?? "",
     red: RED.includes(result),
