@@ -6,6 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
   applyOutsideCauses,
@@ -139,6 +140,29 @@ function need(name: string): string {
   return value;
 }
 
+/** One block's lines; a record that cannot be read is red, not green. */
+export async function verdict(
+  command: string,
+  get: Get,
+  repo: string,
+  settings: Settings,
+  now: string,
+): Promise<{ lines: string[]; failed: boolean }> {
+  try {
+    const { default_branch: main } = await get(`/repos/${repo}`) as {
+      default_branch: string;
+    };
+    return report(
+      await findings(command, get, repo, main, settings, now),
+      settings,
+    );
+  } catch (error) {
+    const text = `not read: ${(error as Error).message}`;
+    const block = command === "live" ? "block-3" : "block-1";
+    return report([{ block, workflow: "", red: true, text }], settings);
+  }
+}
+
 async function main(command: string): Promise<boolean> {
   const url = need("GITHUB_API_URL");
   const headers = {
@@ -148,23 +172,27 @@ async function main(command: string): Promise<boolean> {
     "x-github-api-version": "2022-11-28",
   };
   const get: Get = async (at) => {
-    const answer = await fetch(`${url}${at}`, { headers });
-    if (!answer.ok) {
-      throw new Error(`GitHub answered ${answer.status} to ${at}`);
+    // A short fault of GitHub is not a red product.
+    for (let wait = 5;; wait *= 4) {
+      const answer = await fetch(`${url}${at}`, { headers }).catch(() => null);
+      if (answer?.ok) return await answer.json();
+      if (wait > 20 || (answer && answer.status < 500)) {
+        throw new Error(
+          `GitHub answered ${answer?.status ?? "nothing"} to ${at}`,
+        );
+      }
+      await setTimeout(wait * 1000);
     }
-    return await answer.json();
   };
   const settings = parseSettings(JSON.parse(
     fs.readFileSync(path.join(need("RUNNER_TEMP"), "settings.json"), "utf8"),
   ));
-  const repo = need("GITHUB_REPOSITORY");
-  const { default_branch: branch } = await get(`/repos/${repo}`) as {
-    default_branch: string;
-  };
-  const now = new Date().toISOString();
-  const { lines, failed } = report(
-    await findings(command, get, repo, branch, settings, now),
+  const { lines, failed } = await verdict(
+    command,
+    get,
+    need("GITHUB_REPOSITORY"),
     settings,
+    new Date().toISOString(),
   );
   lines.forEach((line) => console.log(line));
   return failed;
@@ -178,7 +206,7 @@ if (
       process.exitCode = failed ? 1 : 0;
     },
     (error: Error) => {
-      // What cannot be read is not green.
+      // Without its settings a block cannot tell what it may let pass.
       console.log(`::error::not read: ${error.message}`);
       process.exitCode = 1;
     },

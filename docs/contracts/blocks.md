@@ -36,8 +36,9 @@ than the product allows.
   commit in its run name. When it is newer than the newest release, block 3 is
   red at once and names that commit, until main's newest release commit is live
   again.
-- **They fail closed.** A record or a settings file that cannot be read ends the
-  run in failure.
+- **They fail closed.** A record that cannot be read is red. A settings file
+  that cannot be read, or holds a name that this contract does not know, ends
+  the run in failure whatever it says.
 - **The log** holds one `ALARM` line for each red block, with the minute it
   turned red.
 

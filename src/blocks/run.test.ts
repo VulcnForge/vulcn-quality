@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseSettings } from "./judge.ts";
-import { findings, type Get, readRuns } from "./run.ts";
+import { findings, type Get, readRuns, verdict } from "./run.ts";
 
 const REPO = "owner/product";
 const ROOT = path.resolve(
@@ -172,9 +172,22 @@ describe("from the record to the findings", () => {
     );
   });
 
-  it("throws when GitHub gives no record, so nothing reads green on it", async () => {
-    await expect(read("answer", github({}).get)).rejects.toThrow("no answer");
-    await expect(read("other")).rejects.toThrow("unknown command");
+  it("raises the alarm on a record it cannot read, and fails only with its power", async () => {
+    const none =
+      github({ "/repos/owner/product": { default_branch: "main" } }).get;
+    const said = (stops_merges: boolean) =>
+      verdict(
+        "live",
+        none,
+        REPO,
+        { ...settings, stops_merges },
+        "2030-01-10T12:00:00Z",
+      );
+    const on = await said(true);
+    expect(on.failed).toBe(true);
+    expect(on.lines).toHaveLength(1);
+    expect(on.lines[0]).toMatch(/^ALARM block-3 not read: /);
+    expect((await said(false)).failed).toBe(false);
   });
 });
 
