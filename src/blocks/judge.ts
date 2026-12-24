@@ -9,7 +9,7 @@
 import type { Finding } from "./report.ts";
 import type { Reading, Release } from "./settings.ts";
 
-/** One run of a product's workflow, with the result of the one job named. */
+/** One end of the one job named, in a run of a product's workflow. */
 export interface Run {
   url: string;
   /** The run's own name, as GitHub shows it. */
@@ -31,7 +31,7 @@ export interface Push {
 const minute = (iso: string): string => `${iso.slice(0, 16)}Z`;
 const short = (sha: string): string => sha.slice(0, 8);
 
-/** `runs`: newest start first, read back to the first success or the end. */
+/** `runs`: the job that ended last first, back to the first success or the end. */
 export function judgeReading(
   reading: Reading,
   runs: Run[],
@@ -69,7 +69,7 @@ export function judgeReading(
 
 /**
  * `runs` as above: a release workflow runs one release at a time, so the
- * success that started last is what is live, a re-run of an old one included.
+ * success that ended last is what is live, a re-run of an old one included.
  * `pushes`: every commit that owes a release, newest first. The live release
  * delivers its own commit and every one before it, so a failed, skipped,
  * cancelled or never-started release is one case: still owed.
@@ -89,7 +89,8 @@ export function judgeRelease(
     red,
     text: `${workflow}: ${what}`,
   });
-  const live = runs.find((r) => r.result === "success");
+  const at = runs.findIndex((r) => r.result === "success");
+  const live = runs[at];
   if (!live) {
     return say(true, `no release ended in success, runs read: ${runs.length}`);
   }
@@ -113,7 +114,7 @@ export function judgeRelease(
   );
   if (owed.length === 0) return say(false, `live runs ${short(live.sha)}`);
   const first = owed[owed.length - 1];
-  const newest = runs.find((r) => r.url === owed[0].url);
+  const newest = runs.slice(0, at).find((r) => r.url === owed[0].url);
   if (
     Date.parse(now) - Date.parse(first.createdAt) > max_wait_minutes * 60_000
   ) {

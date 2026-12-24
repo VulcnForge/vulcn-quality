@@ -35,6 +35,9 @@ export interface GitHub {
   ask(query: string, variables: Record<string, unknown>): Promise<unknown>;
 }
 
+const newestBy = <T>(time: (one: T) => string) => (a: T, b: T) =>
+  Date.parse(time(b)) - Date.parse(time(a));
+
 interface ApiRun {
   id: number;
   html_url: string;
@@ -42,8 +45,8 @@ interface ApiRun {
   event: string;
   head_sha: string;
   created_at: string;
-  /** The start of the run's last attempt: a re-run moves it and nothing else. */
-  run_started_at: string;
+  /** GitHub moves it on runs that ended months ago, so it is only a bound. */
+  updated_at: string;
   conclusion: string | null;
 }
 
@@ -54,34 +57,34 @@ interface ApiJob {
   completed_at: string | null;
 }
 
-/** The last finished attempt of the named job in one run. */
-function lastFinished(jobs: ApiJob[], name: string): ApiJob | undefined {
-  return jobs
-    .filter((j) =>
-      j.name === name && j.status === "completed" && j.completed_at !== null
-    )
-    .sort((a, b) =>
-      Date.parse(b.completed_at!) - Date.parse(a.completed_at!)
-    )[0];
-}
-
-function atJob(run: ApiRun, jobs: ApiJob[], name: string): Run {
-  const job = lastFinished(jobs, name);
-  const onItsWay = run.conclusion === null || jobs.some((j) => j.name === name);
-  return {
+/** Each end of the named job in one run: a re-run of the job adds one. */
+function atJob(run: ApiRun, jobs: ApiJob[], name: string): Run[] {
+  const named = jobs.filter((j) => j.name === name);
+  const row = (result: string, completedAt: string | null): Run => ({
     url: run.html_url,
     name: run.display_title,
     sha: run.head_sha,
     createdAt: run.created_at,
-    result: job?.conclusion ?? (onItsWay ? "running" : "absent"),
-    completedAt: job?.completed_at ?? (onItsWay ? null : run.run_started_at),
-  };
+    result,
+    completedAt,
+  });
+  // A re-run of the other jobs copies this one, with its old end.
+  const ends = new Map(
+    named.filter((j) => j.status === "completed" && j.completed_at !== null)
+      .map((j) => [j.completed_at, row(j.conclusion!, j.completed_at)]),
+  );
+  if (ends.size > 0) return [...ends.values()];
+  const onItsWay = run.conclusion === null || named.length > 0;
+  return [onItsWay ? row("running", null) : row("absent", run.created_at)];
 }
 
 /**
- * The runs of one workflow on main at the named job, newest start first, back
- * to the first success; and its pushes, newest first. The order is never by
- * `updated_at`, which GitHub moves on runs that ended months ago.
+ * The runs of one workflow on main at the named job, back to its success that
+ * ended last, and the workflow's pushes. Both newest first.
+ *
+ * The order is the end of the JOB itself. No time of the run gives it: a re-run
+ * of the failed jobs moves the run's last start and leaves the end of a job
+ * that had passed.
  */
 export async function readRuns(
   { get }: GitHub,
@@ -94,27 +97,35 @@ export async function readRuns(
       encodeURIComponent(what.workflow)
     }/runs?branch=${encodeURIComponent(main)}&per_page=${RUNS_READ}`,
   ) as { workflow_runs: ApiRun[] };
-  const newestBy = (time: "run_started_at" | "created_at") =>
-    page.workflow_runs
-      // A change's own branch may be called main too.
-      .filter((r) => !r.event.startsWith("pull_request"))
-      .sort((a, b) => Date.parse(b[time]) - Date.parse(a[time]));
+  const onMain = page.workflow_runs
+    // A change's own branch may be called main too.
+    .filter((r) => !r.event.startsWith("pull_request"))
+    .sort(newestBy((r) => r.created_at));
   const runs: Run[] = [];
-  for (const run of newestBy("run_started_at")) {
+  let lastSuccess = 0;
+  for (const run of onMain) {
+    // No job of a finished run ended after GitHub last touched that run.
+    const over = run.conclusion !== null;
+    if (over && Date.parse(run.updated_at) <= lastSuccess) continue;
     const { jobs } = await get(
       `/repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
     ) as { jobs: ApiJob[] };
-    const one = atJob(run, jobs, what.job);
-    runs.push(one);
-    if (one.result === "success") break;
+    for (const one of atJob(run, jobs, what.job)) {
+      runs.push(one);
+      if (one.result === "success") {
+        lastSuccess = Math.max(lastSuccess, Date.parse(one.completedAt!));
+      }
+    }
   }
-  const pushes = newestBy("created_at").filter((r) => r.event === "push")
+  const pushes = onMain.filter((r) => r.event === "push")
     .map((r) => ({
       url: r.html_url,
       sha: r.head_sha,
       createdAt: r.created_at,
     }));
-  return { runs, pushes };
+  // A job on its way has no end yet, so it stands before every other.
+  const end = (r: Run) => r.completedAt ?? "9999-12-31T00:00:00Z";
+  return { runs: runs.sort(newestBy(end)), pushes };
 }
 
 /** The required checks of the main branch, as GitHub holds them. */
