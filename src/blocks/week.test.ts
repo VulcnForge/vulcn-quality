@@ -79,6 +79,8 @@ describe("the required checks", () => {
     const [a] = judge(changes([]), { a: "money" }, ["a"]);
     expect(a.red).toBe(false);
     expect(a.text).toMatch(/; kept for: money$/);
+    expect(judge(changes([]), {}, ["constructor"])[0].text)
+      .not.toMatch(/kept for/);
   });
 
   it("are red when they take longer than allowed, whatever they are kept for", () => {
@@ -95,11 +97,18 @@ describe("the required checks", () => {
     expect(judge(faster, {}, ["a"])[0].red).toBe(false);
   });
 
-  it("are not judged on their use before they have seen 100 changes", () => {
-    const young = changes([]).map((c, i) => i < 40 ? c : { ...c, commits: [] });
-    const [a] = judge(young, {}, ["a"]);
-    expect(a.red).toBe(false);
-    expect(a.text).toMatch(/^a: red on 0 of 40 .*; judged at 100 changes$/);
+  it("are not judged on their use before they have seen 90 changes", () => {
+    const since = (day: number) =>
+      judge(
+        changes([]).map((c, i) => i < day ? c : { ...c, commits: [] }),
+        {},
+        ["a"],
+      )[0];
+    expect(since(89).red).toBe(false);
+    expect(since(89).text)
+      .toMatch(/^a: red on 0 of 89 .*; judged at 90 changes$/);
+    // The oldest changes read may hold no check at all.
+    expect(since(90)).toMatchObject({ red: true });
   });
 
   it("are red when the settings keep one that is not required", () => {

@@ -283,7 +283,7 @@ describe("the week's record", () => {
             commit({ name: "tests", conclusion: "SKIPPED", ...times }, {
               name: "late",
               conclusion: null,
-            }),
+            }, { name: "stopped", conclusion: "TIMED_OUT", ...times }),
           ],
         },
       }),
@@ -300,7 +300,11 @@ describe("the week's record", () => {
             name: "review",
             red: false,
           }],
-          [{ name: "tests", red: false }],
+          [{ name: "tests", red: false }, {
+            name: "stopped",
+            red: true,
+            minutes: 3,
+          }],
         ],
       },
       { number: 1, commits: [[]] },

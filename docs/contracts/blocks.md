@@ -112,11 +112,12 @@ the product's owner acts on its line.
   required check of the main branch on them. A check earns its place when it was
   the only red required one on a commit: without it, that commit could have
   merged. One that never was is red, until it is dropped or its risk stands in
-  the settings. A check that has seen fewer than 100 changes is not judged on
+  the settings. A check that has seen fewer than 90 of them is not judged on
   this yet. A check is red too when it is slower than the product's limit: 9 of
   10 of its runs on the newest 20 changes must end inside it, from the start of
-  the job to its end. A name in the settings that is not a required check is
-  red.
+  the job to its end. A run that hit its own time limit counts; a check that a
+  program posts as a status has no times and is judged on its use alone. A name
+  in the settings that is not a required check is red.
 
 The calling file, `.github/workflows/blocks-week.yml` in the product:
 

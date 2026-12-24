@@ -45,8 +45,10 @@ export interface Change {
   commits: Check[][];
 }
 
-/** How many changes a check is judged on. */
+/** How many changes are read. */
 export const CHANGES_READ = 100;
+/** How many a check must have seen: the oldest ones may hold no check at all. */
+const CHANGES_JUDGED = 90;
 /** The newest changes that say how long a check takes today. */
 const CHANGES_TIMED = 20;
 
@@ -95,9 +97,11 @@ export function judgeChecks(
       return say(true, `${read}, more than ${max_minutes}`);
     }
     if (alone > 0) return say(false, read);
-    if (name in keep) return say(false, `${read}; kept for: ${keep[name]}`);
-    return seen < CHANGES_READ
-      ? say(false, `${read}; judged at ${CHANGES_READ} changes`)
+    if (Object.hasOwn(keep, name)) {
+      return say(false, `${read}; kept for: ${keep[name]}`);
+    }
+    return seen < CHANGES_JUDGED
+      ? say(false, `${read}; judged at ${CHANGES_JUDGED} changes`)
       : say(true, `${read}; drop it, or write its risk in checks.keep`);
   };
   return Object.keys(keep).filter((name) => !required.includes(name))
