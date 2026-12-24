@@ -25,10 +25,11 @@ criticality, instead of bespoke per-project QC.
   composition; paired with the reusable `workflow_call` workflow
   `.github/workflows/quality.yml` that CONSUMER repos call.
 
-- **Blocks** (`src/blocks/`, `.github/workflows/blocks.yml`): the shared
-  building blocks a product takes by one calling file and one settings file.
-  The job `live` (blocks 1 and 3) reads GitHub's own record of the caller and
-  fails on its main branch while the live answer is red or live is behind main.
+- **Blocks** (`src/blocks/`, `.github/workflows/blocks*.yml`): the shared
+  building blocks a product takes by its calling files and one settings file.
+  They read the caller's record in GitHub and its changes: whether what is live
+  is right and is what main holds, whether borrowed parts are current, and
+  whether a change collides with another or adds unused or copied code.
   Contract: `docs/contracts/blocks.md`.
 
 Consumption is at arm's length: a consumer pins the git dep
@@ -131,7 +132,7 @@ authority is `gh api .../branches/main/protection`):
   by the vulcn-manifold reviewer trio, started by `trio-launch` (VLCN-1911). Without it
   the merge stays blocked even on green CI.
 
-`.github/workflows/quality.yml` and `.github/workflows/blocks.yml` are the
+`.github/workflows/quality.yml` and `.github/workflows/blocks*.yml` are the
 `workflow_call` REUSABLE workflows that CONSUMER repos call from their own CI;
 they never run on this repo's PRs and are not checks here.
 

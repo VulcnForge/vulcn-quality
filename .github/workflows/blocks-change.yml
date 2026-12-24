@@ -1,0 +1,82 @@
+# blocks-change: the shared building blocks that a product reads on each change.
+#
+# A product calls this workflow at one fixed commit from its own calling file
+# and keeps its values in `blocks.settings.yml`. How to take it, with both files
+# written out: docs/contracts/blocks.md.
+#
+# Each block is one named step. It judges only what the change adds to main, so
+# an old fault never stands in a change's way. The run ends in failure when the
+# change collides with another open one, or adds an unused name or a copied
+# block. It holds a merge only where the product makes
+# it a required check.
+#
+# This repository is public. Nothing here names a product or takes a secret:
+# the job reads the caller's own files with the job's own token.
+
+name: blocks-change
+
+on:
+  workflow_call:
+    inputs:
+      settings:
+        description: The product's settings file, read from the change.
+        type: string
+        default: blocks.settings.yml
+
+permissions:
+  contents: read
+
+jobs:
+  change:
+    name: change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      PRODUCT: product
+      CHANGE: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Take the shared part at the commit this file is called at
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: src/blocks
+          persist-credentials: false
+
+      - name: Take the change, merged on main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: product
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/blocks/tools/package-lock.json
+
+      - name: Install the open tools
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix src/blocks/tools
+
+      - name: Read the product's settings, and lay main's files beside the change
+        shell: bash
+        env:
+          SETTINGS: ${{ inputs.settings }}
+        run: |
+          yq -o=json "product/$SETTINGS" > "$RUNNER_TEMP/settings.json"
+          git -C product worktree add --quiet --detach "$RUNNER_TEMP/main" HEAD^1
+
+      - name: Block 2, changes made side by side do not collide
+        id: block-2-tracks
+        run: node src/blocks/run.ts tracks
+
+      - name: Block 7, unused and copied code does not grow
+        id: block-7-unused
+        if: ${{ !cancelled() && steps.block-2-tracks.outcome != 'skipped' }}
+        run: node src/blocks/run.ts unused

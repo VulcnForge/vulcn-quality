@@ -15,6 +15,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "pretest": "npm ci --ignore-scripts --no-audit --no-fund --prefix src/blocks/tools",
     "test": "vitest run src"
   },
   "peerDependencies": {

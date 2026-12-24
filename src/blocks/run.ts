@@ -1,28 +1,27 @@
 /**
- * Reads GitHub's own record of a product for blocks 1 and 3 and prints the
- * verdict of ./judge.ts. Two commands, one for each step of
- * .github/workflows/blocks.yml: `answer` (block 1) and `live` (block 3).
+ * Reads GitHub's own record of a product and prints the verdict of one block.
+ * One command for each step of the shared workflows: `answer` (block 1) and
+ * `live` (block 3) of .github/workflows/blocks.yml, `borrowed` (block 4) of
+ * blocks-week.yml, `tracks` (block 2) and `unused` (block 7) of
+ * blocks-change.yml.
  * It takes only the job's own GitHub token, and it only reads.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import {
-  applyOutsideCauses,
-  type Finding,
-  judgeReading,
-  judgeRelease,
-  parseSettings,
-  type Push,
-  report,
-  type Run,
-  type Settings,
-} from "./judge.ts";
+import { type Beside, judgeAdded, judgeTracks } from "./change.ts";
+import { judgeReading, judgeRelease, type Push, type Run } from "./judge.ts";
+import { applyOutsideCauses, type Finding, report } from "./report.ts";
+import { parseSettings, type Settings } from "./settings.ts";
+import { collisions, copiedBlocks, git, unusedNames } from "./tree.ts";
+import { judgeBorrowed } from "./week.ts";
 
 const RUNS_READ = 100;
 
-export type Get = (path: string) => Promise<unknown>;
+export interface GitHub {
+  get(path: string): Promise<unknown>;
+}
 
 const newestBy = <T>(time: (one: T) => string) => (a: T, b: T) =>
   Date.parse(time(b)) - Date.parse(time(a));
@@ -76,7 +75,7 @@ function atJob(run: ApiRun, jobs: ApiJob[], name: string): Run[] {
  * that had passed.
  */
 export async function readRuns(
-  get: Get,
+  { get }: GitHub,
   repo: string,
   main: string,
   what: { workflow: string; job: string },
@@ -117,30 +116,141 @@ export async function readRuns(
   return { runs: runs.sort(newestBy(end)), pushes };
 }
 
+/** An open change as GitHub lists it. */
+interface Pull {
+  number: number;
+  title: string;
+  created_at: string;
+  user: { login: string };
+}
+const byDependabot = (p: Pull) => p.user.login === "dependabot[bot]";
+
+/** The open changes of Dependabot, oldest first. */
+async function readUpdates({ get }: GitHub, repo: string) {
+  // Without its settings file it opens no change, and none waiting reads green.
+  await get(`/repos/${repo}/contents/.github/dependabot.yml`);
+  const open = await get(
+    `/repos/${repo}/pulls?state=open&sort=created&direction=asc&per_page=100`,
+  ) as Pull[];
+  return open.filter(byDependabot)
+    .map(({ number, title, created_at }) => ({
+      number,
+      title,
+      createdAt: created_at,
+    }));
+}
+
+/** The product's files at one change, merged on main. */
+export interface Checkout {
+  /** The product's own folder; its HEAD is the change, HEAD^1 is main. */
+  change: string;
+  /** Main's files. */
+  main: string;
+  /** A folder to write in. */
+  work: string;
+  /** The change's number; none in a merge queue. */
+  number?: number;
+}
+
+async function readBeside(
+  { get }: GitHub,
+  repo: string,
+  main: string,
+  { change, number }: Checkout,
+): Promise<Beside[]> {
+  const open = await get(
+    `/repos/${repo}/pulls?state=open&base=${
+      encodeURIComponent(main)
+    }&per_page=100`,
+  ) as Pull[];
+  // Dependabot makes its own change anew when it no longer merges.
+  const beside = open.filter((p) => p.number !== number && !byDependabot(p));
+  if (beside.length > 0) {
+    git(
+      change,
+      "fetch",
+      "--quiet",
+      "origin",
+      ...beside.map((p) =>
+        `+refs/pull/${p.number}/head:refs/beside/${p.number}`
+      ),
+    );
+  }
+  return beside.map((p) => {
+    const theirs = `refs/beside/${p.number}`;
+    // What that change does not merge with main already is not this one's.
+    const before = collisions(change, "HEAD^1", theirs);
+    return {
+      number: p.number,
+      title: p.title,
+      collides: collisions(change, "HEAD", theirs)
+        .filter((file) => !before.includes(file)),
+    };
+  });
+}
+
+/** What one block finds; undefined when the settings leave the block out. */
 export async function findings(
   command: string,
-  get: Get,
+  github: GitHub,
   repo: string,
   main: string,
   settings: Settings,
   now: string,
-): Promise<Finding[]> {
+  at?: Checkout,
+): Promise<Finding[] | undefined> {
+  const { answer, live, tracks, borrowed, unused } = settings;
   const found: Finding[] = [];
-  if (command === "answer") {
-    for (const reading of settings.answer.readings) {
-      const { runs } = await readRuns(get, repo, main, reading);
-      found.push(judgeReading(reading, runs, now));
+  switch (command) {
+    case "answer":
+      if (!answer) return undefined;
+      for (const reading of answer.readings) {
+        const { runs } = await readRuns(github, repo, main, reading);
+        found.push(judgeReading(reading, runs, now));
+      }
+      break;
+    case "live":
+      if (!live) return undefined;
+      for (const release of live.releases) {
+        const { runs, pushes } = await readRuns(github, repo, main, release);
+        const back = release.way_back &&
+          (await readRuns(github, repo, main, release.way_back)).runs
+            .find((r) => r.result === "success");
+        found.push(judgeRelease(release, runs, pushes, now, back));
+      }
+      break;
+    case "tracks":
+      if (!tracks) return undefined;
+      return [
+        at!.number === undefined
+          ? {
+            block: "block-2",
+            red: false,
+            text: "the merge queue tests each change on the one before it",
+          }
+          : judgeTracks(at!.number, await readBeside(github, repo, main, at!)),
+      ];
+    case "unused": {
+      if (!unused) return undefined;
+      const names = path.join(at!.change, unused.names);
+      const copies = path.join(at!.change, unused.copies);
+      return [
+        judgeAdded("block-7", "unused names", {
+          main: unusedNames(at!.main, names, at!.work),
+          change: unusedNames(at!.change, names, at!.work),
+        }),
+        judgeAdded(
+          "block-7",
+          "copied blocks",
+          copiedBlocks(at!.change, "HEAD^1", copies, unused, at!.work),
+        ),
+      ];
     }
-  } else if (command === "live") {
-    for (const release of settings.live?.releases ?? []) {
-      const { runs, pushes } = await readRuns(get, repo, main, release);
-      const back = release.way_back &&
-        (await readRuns(get, repo, main, release.way_back)).runs
-          .find((r) => r.result === "success");
-      found.push(judgeRelease(release, runs, pushes, now, back));
-    }
-  } else {
-    throw new Error(`unknown command: ${command}`);
+    case "borrowed":
+      return borrowed &&
+        [judgeBorrowed(borrowed, await readUpdates(github, repo), now)];
+    default:
+      throw new Error(`unknown command: ${command}`);
   }
   return found.map((f) => applyOutsideCauses(f, settings.outside_causes, now));
 }
@@ -151,59 +261,85 @@ function need(name: string): string {
   return value;
 }
 
+const BLOCKS: Record<string, Finding["block"]> = {
+  answer: "block-1",
+  tracks: "block-2",
+  live: "block-3",
+  borrowed: "block-4",
+  unused: "block-7",
+};
+
 /** One block's lines; a record that cannot be read is red, not green. */
 export async function verdict(
   command: string,
-  get: Get,
+  github: GitHub,
   repo: string,
   settings: Settings,
   now: string,
+  at?: Checkout,
 ): Promise<{ lines: string[]; failed: boolean }> {
+  const block = BLOCKS[command];
   try {
-    const { default_branch: main } = await get(`/repos/${repo}`) as {
+    const { default_branch: main } = await github.get(`/repos/${repo}`) as {
       default_branch: string;
     };
-    return report(
-      await findings(command, get, repo, main, settings, now),
+    const found = await findings(
+      command,
+      github,
+      repo,
+      main,
       settings,
+      now,
+      at,
     );
+    return found
+      ? report(found, settings)
+      : { lines: [`OFF ${block}: not in the settings`], failed: false };
   } catch (error) {
     const text = `not read: ${(error as Error).message}`;
-    const block = command === "live" ? "block-3" : "block-1";
-    return report([{ block, workflow: "", red: true, text }], settings);
+    return report([{ block, red: true, text }], settings);
   }
 }
 
 async function main(command: string): Promise<boolean> {
-  const url = need("GITHUB_API_URL");
   const headers = {
     accept: "application/vnd.github+json",
     authorization: `Bearer ${need("GITHUB_TOKEN")}`,
     "user-agent": "blocks",
     "x-github-api-version": "2022-11-28",
   };
-  const get: Get = async (at) => {
+  const get = async (at: string) => {
+    const url = `${need("GITHUB_API_URL")}${at}`;
     // A short fault of GitHub is not a red product.
     for (let wait = 5;; wait *= 4) {
-      const answer = await fetch(`${url}${at}`, { headers }).catch(() => null);
+      const answer = await fetch(url, { headers }).catch(() => null);
       if (answer?.ok) return await answer.json();
       if (wait > 20 || (answer && answer.status < 500)) {
         throw new Error(
-          `GitHub answered ${answer?.status ?? "nothing"} to ${at}`,
+          `GitHub answered ${answer?.status ?? "nothing"} to ${url}`,
         );
       }
       await setTimeout(wait * 1000);
     }
   };
+  const work = need("RUNNER_TEMP");
   const settings = parseSettings(JSON.parse(
-    fs.readFileSync(path.join(need("RUNNER_TEMP"), "settings.json"), "utf8"),
+    fs.readFileSync(path.join(work, "settings.json"), "utf8"),
   ));
+  const { PRODUCT, CHANGE } = process.env;
+  const at = PRODUCT === undefined ? undefined : {
+    change: path.resolve(PRODUCT),
+    main: path.join(work, "main"),
+    work,
+    number: CHANGE ? Number(CHANGE) : undefined,
+  };
   const { lines, failed } = await verdict(
     command,
-    get,
+    { get },
     need("GITHUB_REPOSITORY"),
     settings,
     new Date().toISOString(),
+    at,
   );
   lines.forEach((line) => console.log(line));
   return failed;

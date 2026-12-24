@@ -1,0 +1,9 @@
+{
+  "name": "blocks-tools",
+  "private": true,
+  "description": "The open tools of block 7, at one version each. blocks-change.yml installs them.",
+  "dependencies": {
+    "jscpd": "5.4.3",
+    "knip": "6.54.0"
+  }
+}

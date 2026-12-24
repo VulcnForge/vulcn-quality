@@ -1,19 +1,22 @@
 # Contract — the shared blocks
 
-**This is the source of truth** for `.github/workflows/blocks.yml`: seven
-building blocks that a product takes by one calling file and one settings file.
-The workflow and its logic (`src/blocks/`) live here once. A product holds them
+**This is the source of truth** for `.github/workflows/blocks*.yml`: building
+blocks that a product takes by its calling files and one settings file. The
+workflows and their logic (`src/blocks/`) live here once. A product holds them
 at one fixed commit and moves by its own change.
 
-| Block | What it holds                                    | Its step here    |
-| ----- | ------------------------------------------------ | ---------------- |
-| 1     | A known right answer on the live product         | `block-1-answer` |
-| 2     | Changes made side by side do not collide         | not built        |
-| 3     | What is live is what main holds, with a way back | `block-3-live`   |
-| 4     | Borrowed parts are kept current                  | not built        |
-| 5     | One small codebase with its boundaries           | not built        |
-| 6     | Few checks, each with its use                    | not built        |
-| 7     | Unused and copied code is removed                | not built        |
+| Block | What it holds                                    | Its step           | Its workflow        |
+| ----- | ------------------------------------------------ | ------------------ | ------------------- |
+| 1     | A known right answer on the live product         | `block-1-answer`   | `blocks.yml`        |
+| 2     | Changes made side by side do not collide         | `block-2-tracks`   | `blocks-change.yml` |
+| 3     | What is live is what main holds, with a way back | `block-3-live`     | `blocks.yml`        |
+| 4     | Borrowed parts are kept current                  | `block-4-borrowed` | `blocks-week.yml`   |
+| 7     | Unused and copied code is removed                | `block-7-unused`   | `blocks-change.yml` |
+
+Blocks 5 and 6 are not here yet. Each block reads its own part of the settings
+file. A block that the file leaves out prints `OFF` and passes; a name that the
+contract does not know ends the run in failure. A red block prints exactly one
+line that starts `ALARM`.
 
 ## Blocks 1 and 3 (the job `live`)
 
@@ -37,12 +40,11 @@ than the product allows.
 - **A way back** is a run of the workflow that the settings name, with the whole
   commit in its run name. When it is newer than the newest release, block 3 is
   red at once and names that commit, until main's newest release commit is live
-  again.
+  again. A push that comes after it has the usual wait.
 - **They fail closed.** A record that cannot be read is red. A settings file
   that cannot be read, or holds a name that this contract does not know, ends
   the run in failure whatever it says.
-- **The log** holds one `ALARM` line for each red block, with the minute it
-  turned red.
+- **The `ALARM` line** holds the minute the block turned red.
 
 **The stop is not here.** A red block only ends the run in failure. What a
 failed run on main holds, and how its repair passes, is the product's own merge
@@ -65,7 +67,7 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    - cron: "23 */6 * * *" # a reading that never ran raises no event
+    - cron: "23 * * * *" # a late release raises no event
   workflow_dispatch:
 permissions:
   actions: read
@@ -97,6 +99,100 @@ live: # block 3
 2. Read that day's lines, then set `stops_merges: true`.
 3. Break each block on purpose once, and find its `ALARM` line.
 
+## Block 4 (the job `week`)
+
+It runs once a week and holds no merge. A red one ends the run in failure, and
+the product's owner acts on its line. It counts Dependabot's open changes. One
+that waits longer than the product allows is red. A product with no
+`.github/dependabot.yml` is red too, because nothing would ever be offered
+there.
+
+The calling file, `.github/workflows/blocks-week.yml` in the product:
+
+```yaml
+name: blocks-week
+on:
+  schedule:
+    - cron: "17 10 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  blocks:
+    uses: VulcnForge/vulcn-quality/.github/workflows/blocks-week.yml@<full commit>
+```
+
+Its part of the settings file:
+
+```yaml
+borrowed: # block 4
+  max_wait_days: 14 # one missed week
+```
+
+## Blocks 2 and 7 (the job `change`)
+
+They run on each change, merged on main, and judge only what it adds. An old
+fault of the product never stands in a change's way. A red block ends the run in
+failure; it holds a merge only where the product makes `blocks / change` a
+required check.
+
+- **Block 2** merges the change with every other open one, in git alone. It is
+  red when two of them edit the same lines, and names both and the file. It
+  leaves out Dependabot's changes, which Dependabot makes anew when they no
+  longer merge. In a merge queue it passes, because the queue tests each change
+  on the one before.
+- **Block 7** runs Knip and jscpd. A file or a name that nothing uses is red,
+  and so is a copied block. A name that a script or a workflow holds counts as
+  used, because Knip does not read those.
+
+The calling file, `.github/workflows/blocks-change.yml` in the product:
+
+```yaml
+name: blocks-change
+on:
+  pull_request:
+  merge_group: # only for a product that requires the check
+concurrency:
+  group: blocks-change-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  blocks:
+    uses: VulcnForge/vulcn-quality/.github/workflows/blocks-change.yml@<full commit>
+```
+
+Its part of the settings file:
+
+```yaml
+tracks: true # block 2
+unused: # block 7
+  names: knip.json
+  copies: .jscpd.json
+  paths: [src, bin]
+```
+
+The tools keep their own settings, each in its own file:
+
+```json
+{
+  "entry": ["src/**/*_test.ts"],
+  "project": ["src/**/*.ts"],
+  "include": ["files", "exports", "types"],
+  "ignoreExportsUsedInFile": true
+}
+```
+
+```json
+{ "minTokens": 100, "minLines": 10, "ignore": ["**/*_test.ts"] }
+```
+
+`entry` holds what a host or a test runner starts; what a script or a workflow
+starts is found by itself. A copied block counts from 100 tokens and 10 lines,
+SonarQube's own measure.
+
 ## A red the product did not cause
 
 A feed or a host of another company can turn a reading red for days. The
@@ -114,10 +210,16 @@ stop holds again with no further change.
 
 ## Limits
 
-- The settings name a job by the name GitHub shows for it.
+- A wait is judged when a run reads it, so a late release can show an hour after
+  its wait, and later when GitHub starts the scheduled run late.
+- The settings name a job by the name GitHub shows for it. A release to a second
+  place, such as a rehearsal, needs a job name of its own.
 - It reads the first 100 jobs of a run, those of its re-runs included.
 - It reads the newest 100 runs of a workflow. A product whose last success is
   older than those reads red, and a re-run of a release older than those is not
   seen.
+- It reads 100 open changes, the newest for block 2 and the oldest for block 4.
+- An old fault in a file that a change renames counts as new, and so does an old
+  copied block that a change lays out anew.
 - This repository is public: no product name, figure or secret goes into the
   workflow, its logic, its tests or this file.

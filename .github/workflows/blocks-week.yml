@@ -1,0 +1,61 @@
+# blocks-week: the shared building blocks that a product reads once a week.
+#
+# A product calls this workflow at one fixed commit from its own calling file
+# and keeps its values in `blocks.settings.yml`. How to take it, with both files
+# written out: docs/contracts/blocks.md.
+#
+# The run ends in failure when an update of a borrowed part has waited too
+# long. It stops no merge: the product's owner reads the line and acts.
+#
+# This repository is public. Nothing here names a product or takes a secret:
+# the job reads GitHub's own record of the caller with the job's own token.
+
+name: blocks-week
+
+on:
+  workflow_call:
+    inputs:
+      settings:
+        description: The product's settings file, read at the run's own commit.
+        type: string
+        default: blocks.settings.yml
+
+permissions:
+  contents: read
+
+jobs:
+  week:
+    name: week
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Take the shared part at the commit this file is called at
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: src/blocks
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Read the product's settings
+        shell: bash
+        env:
+          SETTINGS: ${{ inputs.settings }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/$SETTINGS?ref=$GITHUB_SHA" |
+            yq -o=json > "$RUNNER_TEMP/settings.json"
+
+      - name: Block 4, borrowed parts are kept current
+        id: block-4-borrowed
+        run: node src/blocks/run.ts borrowed
