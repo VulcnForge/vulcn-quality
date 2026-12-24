@@ -27,8 +27,8 @@ criticality, instead of bespoke per-project QC.
 
 - **Blocks** (`src/blocks/`, `.github/workflows/blocks.yml`): the shared
   building blocks a product takes by one calling file and one settings file.
-  The job `the-stop` (blocks 1 and 3) reads GitHub's own record of the caller:
-  while the live answer is red or live is behind main, only a repair merges.
+  The job `live` (blocks 1 and 3) reads GitHub's own record of the caller and
+  fails on its main branch while the live answer is red or live is behind main.
   Contract: `docs/contracts/blocks.md`.
 
 Consumption is at arm's length: a consumer pins the git dep

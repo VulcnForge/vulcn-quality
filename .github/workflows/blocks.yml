@@ -5,9 +5,11 @@
 # written out: docs/contracts/blocks.md.
 #
 # Each block is one named step, so `rg -n 'id: block-[1-7]-'` on this file
-# prints where each block lives. Blocks 1 and 3 are the job `the-stop`: while
-# the product's live answer is red, late or missing, or its live version is
-# behind main for too long, only a change with the repair label merges.
+# prints where each block lives. The job `live` holds blocks 1 and 3 and runs on
+# the product's main branch alone: it ends in failure while the product's live
+# answer is red, late or missing, or its live version is behind main for too
+# long. What stops merges on that failure is not here: it is the caller's own
+# merge tool or required check.
 #
 # This repository is public. Nothing here names a product or takes a secret:
 # the job reads GitHub's own record of the caller with the job's own token.
@@ -18,7 +20,7 @@ on:
   workflow_call:
     inputs:
       settings:
-        description: The product's settings file, read from its default branch.
+        description: The product's settings file, read at the run's own commit.
         type: string
         default: blocks.settings.yml
 
@@ -26,15 +28,13 @@ permissions:
   contents: read
 
 jobs:
-  the-stop:
-    name: the-stop
+  live:
+    name: live
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
-      pull-requests: read
-      # Write, for one call on main: to run the stop again on an open change.
-      actions: write
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -51,30 +51,14 @@ jobs:
         with:
           node-version: "24"
 
-      # From the default branch, so a change cannot switch off the stop for
-      # itself. The change that brings the file is the one exception: main has
-      # none yet, and its own copy is read.
       - name: Read the product's settings
         shell: bash
         env:
           SETTINGS: ${{ inputs.settings }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          raw="$RUNNER_TEMP/settings.yml"
-          read_at() {
-            gh api -H "Accept: application/vnd.github.raw+json" \
-              "repos/$GITHUB_REPOSITORY/contents/$SETTINGS$1" > "$raw" 2> "$raw.err"
-          }
-          if read_at ""; then
-            echo "settings read from the default branch"
-          elif grep -q "HTTP 404" "$raw.err" && read_at "?ref=$HEAD_SHA"; then
-            echo "the default branch holds no $SETTINGS yet; read from this change"
-          else
-            cat "$raw.err"
-            echo "::error::$SETTINGS could not be read"
-            exit 1
-          fi
-          yq -o=json "$raw" > "$RUNNER_TEMP/settings.json"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/$SETTINGS?ref=$GITHUB_SHA" |
+            yq -o=json > "$RUNNER_TEMP/settings.json"
 
       - name: Block 1, a known right answer on the live product
         id: block-1-answer
@@ -84,7 +68,3 @@ jobs:
         id: block-3-live
         if: ${{ !cancelled() && steps.block-1-answer.outcome != 'skipped' }}
         run: node src/blocks/run.ts live
-
-      - name: Run the stop again on each open change whose verdict changed
-        if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
-        run: node src/blocks/run.ts refresh
