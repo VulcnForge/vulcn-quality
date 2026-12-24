@@ -213,6 +213,8 @@ stop holds again with no further change.
 - It reads the newest 100 runs of a workflow. A product whose last success is
   older than those reads red, and a re-run of a release older than those is not
   seen.
-- An old fault in a file that a change renames counts as new.
+- It reads 100 open changes, the newest for block 2 and the oldest for block 4.
+- An old fault in a file that a change renames counts as new, and so does an old
+  copied block that a change lays out anew.
 - This repository is public: no product name, figure or secret goes into the
   workflow, its logic, its tests or this file.
