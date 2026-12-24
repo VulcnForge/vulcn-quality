@@ -45,8 +45,6 @@ than the product allows.
   the run in failure whatever it says.
 - **The `ALARM` line** holds the minute the block turned red.
 
->>>>>>> parts earn trust)
-
 **What stops merges is not here.** The merge tools already hold every merge
 while a `deploy-*.yml` workflow that runs on push to main ended in failure
 there, and let one change through: the change whose body has the line
