@@ -2,13 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  findings,
-  type GitHub,
-  readChanges,
-  readRuns,
-  verdict,
-} from "./run.ts";
+import { findings, type GitHub, readRuns, verdict } from "./run.ts";
 import { parseSettings } from "./settings.ts";
 
 const REPO = "owner/product";
@@ -40,7 +34,7 @@ const apiJob = (name: string, conclusion: string | null, end = "") => ({
 });
 
 /** Answers by the first key found in the path; a path with no answer throws. */
-function github(answers: Record<string, unknown>, pages: unknown[] = []) {
+function github(answers: Record<string, unknown>) {
   const read: string[] = [];
   const world: GitHub = {
     get(at) {
@@ -50,7 +44,6 @@ function github(answers: Record<string, unknown>, pages: unknown[] = []) {
         ? Promise.reject(new Error(`no answer for ${at}`))
         : Promise.resolve(answers[key]);
     },
-    ask: (_query, { after }) => Promise.resolve(pages[Number(after ?? 0)]),
   };
   return { world, read };
 }
@@ -251,67 +244,9 @@ describe("from the record to the findings", () => {
 });
 
 describe("the week's record", () => {
-  const commit = (...contexts: object[]) => ({
-    commit: { statusCheckRollup: { contexts: { nodes: contexts } } },
-  });
-  const page = (endCursor: string | null, ...nodes: object[]) => ({
-    repository: {
-      pullRequests: {
-        pageInfo: { endCursor, hasNextPage: endCursor !== null },
-        nodes,
-      },
-    },
-  });
-  const queue = (runs: object[] = []) => ({
-    "event=merge_group": { workflow_runs: runs },
-  });
-
-  it("reads every commit of each finished change, over every page", async () => {
-    const { world } = github(queue(), [
-      page("1", {
-        number: 2,
-        commits: {
-          nodes: [
-            commit({ name: "tests", conclusion: "FAILURE" }, {
-              context: "review",
-              state: "PENDING",
-            }),
-            commit({ name: "tests", conclusion: "SUCCESS" }, {
-              name: "late",
-              conclusion: null,
-            }),
-          ],
-        },
-      }),
-      page(null, {
-        number: 1,
-        commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
-      }),
-    ]);
-    expect(await readChanges(world, REPO, "main")).toEqual([
-      { number: 2, reported: ["tests", "review"], reds: [["tests"]] },
-      { number: 1, reported: [], reds: [] },
-    ]);
-  });
-
-  it("puts a red of the merge queue on its change", async () => {
-    const { world } = github({
-      ...queue([
-        apiRun(7, { head_branch: "gh-readonly-queue/main/pr-2-abc" }),
-        apiRun(8, { head_branch: "gh-readonly-queue/main/pr-99-abc" }),
-      ]),
-      "runs/7/jobs": {
-        jobs: [apiJob("tests", "failure"), apiJob("lint", "success")],
-      },
-    }, [page(null, { number: 2, commits: { nodes: [] } })]);
-    const [change] = await readChanges(world, REPO, "main");
-    expect(change.reds).toEqual([["tests"]]);
-  });
-
   const settings = parseSettings({
     stops_merges: true,
     borrowed: { max_wait_days: 14 },
-    checks: { keep: {} },
   });
   const read = (command: string, answers: Record<string, unknown>) =>
     findings(
@@ -339,11 +274,6 @@ describe("the week's record", () => {
     await expect(read("borrowed", pulls)).rejects.toThrow("dependabot.yml");
   });
 
-  it("throws when main requires no check, so nothing reads green on it", async () => {
-    await expect(read("checks", { "/branches/main": { protection: {} } }))
-      .rejects.toThrow("main requires no check");
-  });
-
   it("finds nothing for a block that the settings leave out", async () => {
     expect(await read("answer", {})).toBeUndefined();
     expect(await read("live", {})).toBeUndefined();
@@ -353,10 +283,10 @@ describe("the week's record", () => {
 describe("the shared workflows", () => {
   it.each([
     ["blocks.yml", ["block-1-answer", "block-3-live"]],
-    ["blocks-week.yml", ["block-4-borrowed", "block-6-checks"]],
+    ["blocks-week.yml", ["block-4-borrowed"]],
     [
       "blocks-change.yml",
-      ["block-2-tracks", "block-5-map", "block-7-unused"],
+      ["block-2-tracks", "block-7-unused"],
     ],
   ])("%s names its blocks once, and only reads", (file, blocks) => {
     const workflow = fs.readFileSync(

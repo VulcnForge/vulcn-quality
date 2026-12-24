@@ -35,10 +35,6 @@ export interface Settings {
   tracks?: boolean;
   /** `max_wait_days`: how long an update of a borrowed part may stay open. */
   borrowed?: { max_wait_days: number };
-  /** `keep`: a required check, and the risk it is kept for. */
-  checks?: { keep: Record<string, string> };
-  /** `rules`: dependency-cruiser's own settings file; `paths`: what it reads. */
-  map?: { rules: string; paths: string[] };
   /** Knip's and jscpd's own settings files; `paths`: where copies are sought. */
   unused?: { names: string; copies: string; paths: string[] };
 }
@@ -171,27 +167,6 @@ function readBorrowed(value: unknown): Settings["borrowed"] {
   return { max_wait_days: positive(borrowed, "max_wait_days", "borrowed") };
 }
 
-function readChecks(value: unknown): Settings["checks"] {
-  const { keep } = row(value, "checks", ["keep"]);
-  if (typeof keep !== "object" || keep === null || Array.isArray(keep)) {
-    throw new Error("settings: checks.keep must hold names and values");
-  }
-  const names = Object.keys(keep);
-  return {
-    keep: Object.fromEntries(
-      names.map((name) => [name, text(keep as Row, name, "checks.keep")]),
-    ),
-  };
-}
-
-function readMap(value: unknown): Settings["map"] {
-  const map = row(value, "map", ["rules", "paths"]);
-  return {
-    rules: text(map, "rules", "map"),
-    paths: texts(map, "paths", "map"),
-  };
-}
-
 function readUnused(value: unknown): Settings["unused"] {
   const unused = row(value, "unused", ["names", "copies", "paths"]);
   return {
@@ -209,8 +184,6 @@ export function parseSettings(raw: unknown): Settings {
     "live",
     "tracks",
     "borrowed",
-    "map",
-    "checks",
     "unused",
   ]);
   const taken = <T>(value: unknown, read: (value: unknown) => T) =>
@@ -231,8 +204,6 @@ export function parseSettings(raw: unknown): Settings {
     live: taken(file.live, readLive),
     tracks: taken(file.tracks, (value) => yes(value, "tracks")),
     borrowed: taken(file.borrowed, readBorrowed),
-    map: taken(file.map, readMap),
-    checks: taken(file.checks, readChecks),
     unused: taken(file.unused, readUnused),
   };
 }

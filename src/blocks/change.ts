@@ -1,5 +1,5 @@
 /**
- * Blocks 2, 5 and 7 of the shared set, as pure logic, read on each change:
+ * Blocks 2 and 7 of the shared set, as pure logic, read on each change:
  * what does it add that main does not have? An old fault of the product stays
  * out of a change's way; ./tree.ts reads both trees with the open tools.
  */

@@ -6,8 +6,8 @@
 #
 # Each block is one named step. It judges only what the change adds to main, so
 # an old fault never stands in a change's way. The run ends in failure when the
-# change collides with another open one, or adds a link that breaks a rule, an
-# unused name or a copied block. It holds a merge only where the product makes
+# change collides with another open one, or adds an unused name or a copied
+# block. It holds a merge only where the product makes
 # it a required check.
 #
 # This repository is public. Nothing here names a product or takes a secret:
@@ -75,11 +75,6 @@ jobs:
       - name: Block 2, changes made side by side do not collide
         id: block-2-tracks
         run: node src/blocks/run.ts tracks
-
-      - name: Block 5, no link crosses a boundary or closes a ring
-        id: block-5-map
-        if: ${{ !cancelled() && steps.block-2-tracks.outcome != 'skipped' }}
-        run: node src/blocks/run.ts map
 
       - name: Block 7, unused and copied code does not grow
         id: block-7-unused

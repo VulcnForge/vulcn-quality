@@ -27,9 +27,10 @@ criticality, instead of bespoke per-project QC.
 
 - **Blocks** (`src/blocks/`, `.github/workflows/blocks*.yml`): the shared
   building blocks a product takes by its calling files and one settings file.
-  They read GitHub's own record of the caller: whether what is live is right and
-  is what main holds, whether borrowed parts are current, and whether each
-  required check earns its place. Contract: `docs/contracts/blocks.md`.
+  They read the caller's record in GitHub and its changes: whether what is live
+  is right and is what main holds, whether borrowed parts are current, and
+  whether a change collides with another or adds unused or copied code.
+  Contract: `docs/contracts/blocks.md`.
 
 Consumption is at arm's length: a consumer pins the git dep
 (`"@vulcn/quality": "github:VulcnForge/vulcn-quality#vX.Y.Z"`), imports a surface

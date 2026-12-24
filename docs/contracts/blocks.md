@@ -1,9 +1,9 @@
 # Contract — the shared blocks
 
-**This is the source of truth** for `.github/workflows/blocks*.yml`: seven
-building blocks that a product takes by its calling files and one settings file.
-The workflows and their logic (`src/blocks/`) live here once. A product holds
-them at one fixed commit and moves by its own change.
+**This is the source of truth** for `.github/workflows/blocks*.yml`: building
+blocks that a product takes by its calling files and one settings file. The
+workflows and their logic (`src/blocks/`) live here once. A product holds them
+at one fixed commit and moves by its own change.
 
 | Block | What it holds                                    | Its step           | Its workflow        |
 | ----- | ------------------------------------------------ | ------------------ | ------------------- |
@@ -11,13 +11,12 @@ them at one fixed commit and moves by its own change.
 | 2     | Changes made side by side do not collide         | `block-2-tracks`   | `blocks-change.yml` |
 | 3     | What is live is what main holds, with a way back | `block-3-live`     | `blocks.yml`        |
 | 4     | Borrowed parts are kept current                  | `block-4-borrowed` | `blocks-week.yml`   |
-| 5     | One small codebase with its boundaries           | `block-5-map`      | `blocks-change.yml` |
-| 6     | Few checks, each with its use                    | `block-6-checks`   | `blocks-week.yml`   |
 | 7     | Unused and copied code is removed                | `block-7-unused`   | `blocks-change.yml` |
 
-Each block reads its own part of the settings file. A block that the file leaves
-out prints `OFF` and passes; a name that the contract does not know ends the run
-in failure. A red block prints exactly one line that starts `ALARM`.
+Blocks 5 and 6 are not here yet. Each block reads its own part of the settings
+file. A block that the file leaves out prints `OFF` and passes; a name that the
+contract does not know ends the run in failure. A red block prints exactly one
+line that starts `ALARM`.
 
 ## Blocks 1 and 3 (the job `live`)
 
@@ -100,20 +99,13 @@ live: # block 3
 2. Read that day's lines, then set `stops_merges: true`.
 3. Break each block on purpose once, and find its `ALARM` line.
 
-## Blocks 4 and 6 (the job `week`)
+## Block 4 (the job `week`)
 
-They run once a week and hold no merge. A red one ends the run in failure, and
-the product's owner acts on its line.
-
-- **Block 4** counts Dependabot's open changes. One that waits longer than the
-  product allows is red. A product with no `.github/dependabot.yml` is red too,
-  because nothing would ever be offered there.
-- **Block 6** reads the newest 100 finished changes, merged or closed, and each
-  required check of the main branch on them. A check earns its place when it was
-  the only red required check on a commit: without it, that commit could have
-  merged. One that never was is red, until it is dropped or its risk stands in
-  the settings. A check that has seen fewer than 100 changes is not judged yet.
-  A name in the settings that is not a required check is red.
+It runs once a week and holds no merge. A red one ends the run in failure, and
+the product's owner acts on its line. It counts Dependabot's open changes. One
+that waits longer than the product allows is red. A product with no
+`.github/dependabot.yml` is red too, because nothing would ever be offered
+there.
 
 The calling file, `.github/workflows/blocks-week.yml` in the product:
 
@@ -124,11 +116,8 @@ on:
     - cron: "17 10 * * 1"
   workflow_dispatch:
 permissions:
-  actions: read
-  checks: read
   contents: read
   pull-requests: read
-  statuses: read
 jobs:
   blocks:
     uses: VulcnForge/vulcn-quality/.github/workflows/blocks-week.yml@<full commit>
@@ -139,12 +128,9 @@ Its part of the settings file:
 ```yaml
 borrowed: # block 4
   max_wait_days: 14 # one missed week
-checks: # block 6
-  keep: # a required check, and the risk it is kept for
-    secret-scan: "a key in the history cannot be taken back"
 ```
 
-## Blocks 2, 5 and 7 (the job `change`)
+## Blocks 2 and 7 (the job `change`)
 
 They run on each change, merged on main, and judge only what it adds. An old
 fault of the product never stands in a change's way. A red block ends the run in
@@ -154,8 +140,6 @@ required check.
 - **Block 2** merges the change with every other open one, in git alone. It is
   red when two of them edit the same lines, and names both and the file. In a
   merge queue it passes, because the queue tests each change on the one before.
-- **Block 5** runs dependency-cruiser with the product's own rules. A link that
-  breaks one is red: each link of a new ring of files, or a crossed boundary.
 - **Block 7** runs Knip and jscpd. A file or a name that nothing uses is red,
   and so is a copied block. A name that a script or a workflow holds counts as
   used, because Knip does not read those.
@@ -182,9 +166,6 @@ Its part of the settings file:
 
 ```yaml
 tracks: true # block 2
-map: # block 5
-  rules: .dependency-cruiser.json
-  paths: [src]
 unused: # block 7
   names: knip.json
   copies: .jscpd.json
@@ -192,19 +173,6 @@ unused: # block 7
 ```
 
 The tools keep their own settings, each in its own file:
-
-```json
-{
-  "forbidden": [
-    {
-      "name": "ring",
-      "severity": "error",
-      "from": {},
-      "to": { "circular": true }
-    }
-  ]
-}
-```
 
 ```json
 {
@@ -245,7 +213,6 @@ stop holds again with no further change.
 - It reads the newest 100 runs of a workflow. A product whose last success is
   older than those reads red, and a re-run of a release older than those is not
   seen.
-- Block 5 reads the rules on files and links, not those of folder scope.
 - An old fault in a file that a change renames counts as new.
 - This repository is public: no product name, figure or secret goes into the
   workflow, its logic, its tests or this file.

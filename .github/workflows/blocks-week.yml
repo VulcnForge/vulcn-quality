@@ -4,9 +4,8 @@
 # and keeps its values in `blocks.settings.yml`. How to take it, with both files
 # written out: docs/contracts/blocks.md.
 #
-# Each block is one named step. The run ends in failure when an update of a
-# borrowed part has waited too long, or when a required check has not earned its
-# place. It stops no merge: the product's owner reads the line and acts.
+# The run ends in failure when an update of a borrowed part has waited too
+# long. It stops no merge: the product's owner reads the line and acts.
 #
 # This repository is public. Nothing here names a product or takes a secret:
 # the job reads GitHub's own record of the caller with the job's own token.
@@ -30,11 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
-      checks: read
       contents: read
       pull-requests: read
-      statuses: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -63,8 +59,3 @@ jobs:
       - name: Block 4, borrowed parts are kept current
         id: block-4-borrowed
         run: node src/blocks/run.ts borrowed
-
-      - name: Block 6, each required check earns its place
-        id: block-6-checks
-        if: ${{ !cancelled() && steps.block-4-borrowed.outcome != 'skipped' }}
-        run: node src/blocks/run.ts checks

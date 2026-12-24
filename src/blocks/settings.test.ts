@@ -32,18 +32,10 @@ describe("the settings", () => {
       .toEqual([["stops_merges", false], ["outside_causes", []]]);
   });
 
-  it("reads the week's blocks", () => {
-    const week = {
-      borrowed: { max_wait_days: 14 },
-      checks: { keep: { "a test": "money" } },
-    };
-    expect(parseSettings(file(week))).toMatchObject(week);
-  });
-
-  it("reads the blocks of a change", () => {
+  it("reads the blocks of the week and of a change", () => {
     const change = {
+      borrowed: { max_wait_days: 14 },
       tracks: true,
-      map: { rules: "rules.json", paths: ["src"] },
       unused: { names: "knip.json", copies: "copies.json", paths: ["src"] },
     };
     expect(parseSettings(file(change))).toMatchObject(change);
@@ -112,23 +104,19 @@ describe("the settings", () => {
       file({ borrowed: { max_wait_days: "14" } }),
       "max_wait_days",
     ],
-    [
-      "a check kept for no risk",
-      file({ checks: { keep: { "a test": "" } } }),
-      "checks.keep.a test",
-    ],
     ["a word for the open changes", file({ tracks: "yes" }), "tracks"],
     [
-      "a map of no folder",
-      file({ map: { rules: "rules.json", paths: [] } }),
-      "map.paths",
+      "copies of no folder",
+      file({
+        unused: { names: "knip.json", copies: "copies.json", paths: [] },
+      }),
+      "unused.paths",
     ],
     [
       "copies with no settings",
       file({ unused: { names: "knip.json", paths: ["src"] } }),
       "unused.copies",
     ],
-    ["a list of checks", file({ checks: { keep: ["a test"] } }), "checks.keep"],
   ])("refuses %s", (_what, raw, why) => {
     expect(() => parseSettings(raw)).toThrow(why);
   });

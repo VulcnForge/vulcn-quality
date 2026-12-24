@@ -2,10 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { judgeAdded } from "./change.ts";
 import { type Checkout, type GitHub, verdict } from "./run.ts";
 import { parseSettings } from "./settings.ts";
-import { brokenLinks, git } from "./tree.ts";
+import { git } from "./tree.ts";
 
 /** A block of code long enough to count as a copy, under two names. */
 const block = (name: string) =>
@@ -16,17 +15,6 @@ const block = (name: string) =>
 
 const MAIN = {
   "deno.json": "{}",
-  "rules.json": JSON.stringify({
-    forbidden: [
-      { name: "ring", severity: "error", from: {}, to: { circular: true } },
-      {
-        name: "page-reads-no-store",
-        severity: "error",
-        from: { path: "^src/page" },
-        to: { path: "^src/store" },
-      },
-    ],
-  }),
   "knip.json": JSON.stringify({
     entry: ["src/*_test.ts"],
     project: ["src/*.ts"],
@@ -50,7 +38,6 @@ const MAIN = {
 const settings = parseSettings({
   stops_merges: false,
   tracks: true,
-  map: { rules: "rules.json", paths: ["src"] },
   unused: { names: "knip.json", copies: "copies.json", paths: ["src"] },
 });
 
@@ -105,7 +92,6 @@ const github: GitHub = {
         ? [1, 2, 3].map((number) => ({ number, title: `change ${number}` }))
         : { default_branch: "main" },
     ),
-  ask: () => Promise.reject(new Error("not asked")),
 };
 const say = async (command: string, at: Checkout) =>
   await verdict(
@@ -157,22 +143,6 @@ describe("the blocks of a change, on real trees with the real tools", () => {
     expect((await say("tracks", checkout())).failed).toBe(false);
   });
 
-  it("block 5 names a new ring and a crossed boundary", async () => {
-    const { lines, failed } = await say("map", checkout(3));
-    expect(failed).toBe(true);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(
-      /^ALARM block-5 links that break a rule added: 3: /,
-    );
-    for (
-      const link of [
-        "src/a.ts → src/b.ts (ring)",
-        "src/b.ts → src/a.ts (ring)",
-        "src/page.ts → src/store.ts (page-reads-no-store)",
-      ]
-    ) expect(lines[0]).toContain(link);
-  });
-
   it("block 7 names the unused file and the copied block, and no old fault", async () => {
     const { lines, failed } = await say("unused", checkout(3));
     expect(failed).toBe(true);
@@ -183,15 +153,8 @@ describe("the blocks of a change, on real trees with the real tools", () => {
     expect(lines[0]).not.toContain("byScript");
   });
 
-  it("blocks 5 and 7 pass a change that adds no fault", async () => {
-    const at = checkout(1);
-    expect(await say("map", at)).toEqual({
-      lines: [
-        "GREEN block-5 links that break a rule: 0, none added, 0 removed",
-      ],
-      failed: false,
-    });
-    expect(await say("unused", at)).toEqual({
+  it("block 7 passes a change that adds no fault", async () => {
+    expect(await say("unused", checkout(1))).toEqual({
       lines: [
         "GREEN block-7 unused names: 1, none added, 0 removed",
         "GREEN block-7 copied blocks: 0, none added, 0 removed",
@@ -200,35 +163,14 @@ describe("the blocks of a change, on real trees with the real tools", () => {
     });
   });
 
-  it("block 5 keeps the name of an old ring when a change opens the ring beside it", () => {
-    const links = (a: string) => {
-      const at = folder();
-      const files = {
-        "rules.json": MAIN["rules.json"],
-        "src/a.ts": a,
-        "src/b.ts": 'import "./c.ts";\n',
-        "src/c.ts": 'import "./a.ts";\nimport "./d.ts";\n',
-        "src/d.ts": 'import "./e.ts";\n',
-        "src/e.ts": 'import "./b.ts";\n',
-      };
-      fs.mkdirSync(path.join(at, "src"));
-      for (const [name, text] of Object.entries(files)) {
-        fs.writeFileSync(path.join(at, name), text);
-      }
-      return brokenLinks(at, "rules.json", { rules: "", paths: ["src"] });
-    };
-    const main = links('import "./b.ts";\n');
-    const change = links("export {};\n");
-    expect(judgeAdded("block-5", "links", { main, change }).text).toBe(
-      "links: 4, none added, 2 removed",
-    );
-  });
-
   it("a tool that does not run is an alarm, never a pass", async () => {
     const at = checkout(1);
-    fs.rmSync(path.join(at.change, "rules.json"));
-    const { lines, failed } = await say("map", at);
+    fs.writeFileSync(
+      path.join(at.change, "knip.json"),
+      '{"entry": [], "nothing": 1}',
+    );
+    const { lines, failed } = await say("unused", at);
     expect(failed).toBe(true);
-    expect(lines[0]).toMatch(/^ALARM block-5 not read: depcruise ended with /);
+    expect(lines[0]).toMatch(/^ALARM block-7 not read: knip ended with /);
   });
 });
