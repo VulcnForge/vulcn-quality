@@ -42,24 +42,22 @@ than the product allows.
 - **The log** holds one `ALARM` line for each red block, with the minute it
   turned red.
 
-**What stops merges is not here.** The merge tools already hold every merge
-while a `deploy-*.yml` workflow that runs on push to main ended in failure
-there, and let one change through: the change whose body has the line
-`Repairs deploy: <that workflow file>`. So the calling file has the name
-`deploy-blocks.yml` and a push trigger, and there is no second stop to keep.
+**The stop is not here.** A red block only ends the run in failure. What a
+failed run on main holds, and how its repair passes, is the product's own merge
+rule.
 
 ## Taking it
 
-The calling file, `.github/workflows/deploy-blocks.yml` in the product.
+The calling file in the product, under the name that its merge rule reads.
 `workflow_run` takes the workflows' `name:`, not their files. List each reading,
 each release and each way back.
 
 ```yaml
-name: deploy-blocks
+name: blocks-live
 on:
   push:
     branches: [main]
-    paths: [blocks.settings.yml, .github/workflows/deploy-blocks.yml]
+    paths: [blocks.settings.yml, .github/workflows/blocks-live.yml]
   workflow_run:
     workflows: [live-answer, release, way-back]
     types: [completed]
@@ -100,8 +98,7 @@ live: # block 3
 ## A red the product did not cause
 
 A feed or a host of another company can turn a reading red for days. The
-product's owner names that one cause, with the hour it ends, in a change that
-carries the repair line:
+product's owner names that one cause, with the hour it ends:
 
 ```yaml
 outside_causes:
