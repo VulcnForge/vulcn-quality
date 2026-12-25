@@ -121,8 +121,8 @@ authority is `gh api .../branches/main/protection`):
 - **`manifold-eval`** — `.github/workflows/manifold-eval.yml`, a self-contained
   INLINE copy of the shared `manifold-eval-gate` composite action's **node
   profile** (vulcn-manifold; not consumed by reference — a public repo cannot
-  resolve a private-repo action, VLCN-999): branch-shape validation + doctrine
-  fidelity checks + `npm ci` + `npm run typecheck` + `npm run lint` +
+  resolve a private-repo action, VLCN-999): branch-shape validation +
+  `npm ci` + `npm run typecheck` + `npm run lint` +
   `npm test`, plus a local format step: `deno fmt --check --no-config` (Deno's
   formatter at defaults) on the TypeScript and JavaScript files a change adds or
   edits, at Deno 2.8.2 copied by hand from the fleet manifest in vulcn-manifold
