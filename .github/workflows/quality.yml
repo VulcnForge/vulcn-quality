@@ -64,6 +64,10 @@ on:
         description: "Dependency install command."
         type: string
         default: "npm ci"
+      runs_on:
+        description: "The machine, as JSON: a label, or a list of labels for the caller's own runner."
+        type: string
+        default: '"ubuntu-24.04"'
 
 permissions:
   contents: read
@@ -76,8 +80,9 @@ jobs:
     # rolled the label over gradually) and Playwright could not install
     # chromium there ("Playwright does not support chromium on
     # ubuntu26.04-x64"). The pin moves when a Playwright release installs on
-    # the newer image, shown on a branch first.
-    runs-on: ubuntu-24.04
+    # the newer image, shown on a branch first. A caller with a runner of its own
+    # names it in runs_on; the pin is that input's default.
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
     timeout-minutes: 15
     defaults:
       run:
