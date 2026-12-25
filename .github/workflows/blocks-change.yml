@@ -22,6 +22,10 @@ on:
         description: The product's settings file, read from the change.
         type: string
         default: blocks.settings.yml
+      runs_on:
+        description: "The machine, as JSON: a label, or a list of labels for the caller's own runner."
+        type: string
+        default: '"ubuntu-24.04"'
 
 permissions:
   contents: read
@@ -29,7 +33,7 @@ permissions:
 jobs:
   change:
     name: change
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
     timeout-minutes: 10
     permissions:
       contents: read

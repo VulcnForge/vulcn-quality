@@ -194,6 +194,10 @@ jobs:
     uses: VulcnForge/vulcn-quality/.github/workflows/blocks-change.yml@<full commit>
 ```
 
+A product with a runner of its own names it, as JSON, in `with: runs_on:`, for
+example `'["self-hosted", "my-label"]'`. Without it the job runs on
+`ubuntu-24.04` at GitHub.
+
 Its part of the settings file:
 
 ```yaml

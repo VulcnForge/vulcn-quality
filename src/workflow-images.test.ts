@@ -2,8 +2,9 @@
  * Reusable-workflow runner images (VLCN-3625) — every `runs-on` in the
  * reusable workflows names a versioned Ubuntu image, never a floating
  * label. ubuntu-latest moved to Ubuntu 26.04, where Playwright could not
- * install chromium; a caller cannot set the runner of a job in a called
- * workflow, so the pin lives here and this gate keeps it.
+ * install chromium. A caller with a runner of its own names it in the
+ * `runs_on` input (VLCN-4188), so there the pin is that input's default, and
+ * this gate keeps it.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -22,11 +23,24 @@ const REUSABLE_WORKFLOWS = [
 
 const PINNED_IMAGE = /^ubuntu-[0-9]{2}\.[0-9]{2}$/;
 
+const FROM_INPUT = "${{ fromJSON(inputs.runs_on) }}";
+
+// The machine a caller gets that names none: the `runs_on` input's default, a JSON string in single quotes.
+function inputDefault(text: string): string {
+  const found = text.match(
+    /^ {6}runs_on:\n(?: {8}(?!default:).*\n)* {8}default: '"(.*)"'$/m,
+  );
+  return found ? found[1] : "";
+}
+
 // A line regex, not a YAML parser. A list form (`runs-on:` then `- ubuntu-24.04`),
 // an inline comment and a quoted value capture strings PINNED_IMAGE does not
 // match, so these forms fail the gate rather than pass it; the tests below hold that.
 function runsOnValues(text: string): string[] {
-  return [...text.matchAll(/^\s*runs-on:(.*)$/gm)].map((m) => m[1].trim());
+  return [...text.matchAll(/^\s*runs-on:(.*)$/gm)].map((m) => {
+    const value = m[1].trim();
+    return value === FROM_INPUT ? inputDefault(text) : value;
+  });
 }
 
 describe("pinned-image matcher", () => {
@@ -53,6 +67,20 @@ describe("runsOnValues fails closed on forms it does not parse", () => {
     for (const value of values) {
       expect(PINNED_IMAGE.test(value)).toBe(false);
     }
+  });
+
+  it.each([
+    [
+      "no such input",
+      "jobs:\n  a:\n    runs-on: ${{ fromJSON(inputs.runs_on) }}\n",
+    ],
+    [
+      "a floating default",
+      "    inputs:\n      runs_on:\n        type: string\n        default: '\"ubuntu-latest\"'\njobs:\n  a:\n    runs-on: ${{ fromJSON(inputs.runs_on) }}\n",
+    ],
+  ])("the input form with %s does not pass", (_form, text) => {
+    const [value] = runsOnValues(text);
+    expect(PINNED_IMAGE.test(value)).toBe(false);
   });
 
   it("reads the plain form exactly", () => {
