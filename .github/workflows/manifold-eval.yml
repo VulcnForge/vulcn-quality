@@ -3,11 +3,11 @@
 #
 # WHAT THIS DUPLICATES
 #   The node profile of the shared composite action `.github/actions/
-#   manifold-eval-gate` in the PRIVATE VulcnForge/vulcn-manifold. The three run
-#   steps below are copied from that action's `runs.steps` (branch-shape
-#   validator, doctrine fidelity checks, node gate). There is NO automation
-#   keeping the copy in step with the original — a change to the shared action
-#   does NOT reach this repo, and someone has to port it here by hand.
+#   manifold-eval-gate` in the PRIVATE VulcnForge/vulcn-manifold. Two run steps
+#   below are copied from that action's `runs.steps` (branch-shape validator,
+#   node gate). There is NO automation keeping the copy in step with the
+#   original — a change to the shared action does NOT reach this repo, and
+#   someone has to port it here by hand.
 #
 # WHY IT CANNOT BE CONSUMED BY REFERENCE
 #   vulcn-quality is deliberately PUBLIC (operator call 2026-06-10, VLCN-602:
@@ -52,35 +52,19 @@
 #      this repo's four npm commands — there is exactly one caller.
 #   2. The validator's `branch_class` / `wo_id` / `is_wo_branch` $GITHUB_OUTPUT
 #      block is dropped — nothing in this workflow consumes those outputs.
-#   3. LOCAL ADDITION, not in the copied node profile's three steps: `Setup
+#   3. LOCAL ADDITION, not in the copied node profile's steps: `Setup
 #      Deno` + `Format check (deno fmt, changed TS/JS files)` (VLCN-3626, pick
 #      824: each language's published formatter at default settings, checked
 #      on every change). It runs `deno fmt --check --no-config` on only the
 #      TypeScript and JavaScript files the change adds or edits, and fails
 #      closed when the base ref cannot be fetched. Guarded by
 #      src/style-gate.test.ts.
+#   4. The shared action's `Doctrine fidelity checks (warn-tier)` step is not
+#      copied: its findings are advice and refuse nothing (VLCN-4040).
 #   `shell: bash` is set explicitly on every run step BECAUSE that is what the
 #   composite action gets (`bash --noprofile --norc -eo pipefail {0}`). Omitting
 #   it would silently downgrade to `bash -e {0}` with no pipefail and change the
 #   gate's semantics.
-#
-# THE DOCTRINE STEP IS INLINED, NOT DROPPED (measured 2026-08-11, VLCN-999)
-#   The shared action's node profile runs THREE steps, not two; the middle one
-#   is `Doctrine fidelity checks (warn-tier)` (Forum 0db70efc P1.1/P1.2/P1.4).
-#   Its own comment claims "No `set -e` ... must never fail the gate", but that
-#   is false as measured: GitHub runs `shell: bash` as `bash --noprofile --norc
-#   -eo pipefail {0}`, so `-e` and `pipefail` are ON whether or not the script
-#   sets them. Its last pipeline, `printf '%s\n' "$added" | head -10`, takes
-#   SIGPIPE once `$added` exceeds the 64 KiB pipe buffer; pipefail surfaces 141
-#   and `-e` aborts the step before the trailing `exit 0` is ever reached.
-#   Measured locally under those exact flags: 68,890 bytes of matching added
-#   lines exits 0, 138,890 bytes exits 141. It is therefore capable of failing
-#   the job — a PR adding a few thousand stub-marker lines turns this gate red
-#   for a reason that has nothing to do with quality — so it is carried inline
-#   VERBATIM rather than dropped as advisory. The latent SIGPIPE defect is
-#   upstream's and is filed as VLCN-1076 against the shared action, NOT patched
-#   here: a silent local divergence is how the copy stops being reviewable.
-#   When VLCN-1076 lands, port its fix into this copy by hand.
 #
 # WHAT THE GATE IS FOR
 #   Fast + browser-free: it typechecks every surface (incl. the
@@ -151,51 +135,6 @@ jobs:
           fi
 
           echo "[manifold-eval] branch '${ref}' classified as ${branch_class}${wo_id:+ (wo_id=${wo_id})}"
-
-      # Build-fidelity doctrine checks (Forum 0db70efc P1.1/P1.2/P1.4) — copied
-      # verbatim from the shared action. Warn-tier by intent (P1.6:
-      # calibrate-then-ratchet), though see the header: under GitHub's bash
-      # flags this step CAN abort, which is why it is carried rather than
-      # dropped.
-      - name: Doctrine fidelity checks (warn-tier)
-        shell: bash
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          # No `set -e` — every probe here is advisory and must never fail the gate.
-
-          # P1.1 — agent-context floor: root CLAUDE.md exists and names the
-          # operating model (ship/merge discipline, naming, CI checks).
-          if [ ! -f CLAUDE.md ]; then
-            echo "::warning title=doctrine P1.1::no root CLAUDE.md — fleet minimum is a CLAUDE.md naming the ship loop, naming conventions, and the required-vs-informational CI split (Forum 0db70efc)."
-          else
-            grep -qiE 'ship loop|merge discipline' CLAUDE.md || echo "::warning title=doctrine P1.1::CLAUDE.md has no ship-loop / merge-discipline section."
-            grep -qiE '^#+ .*naming' CLAUDE.md || echo "::warning title=doctrine P1.1::CLAUDE.md has no Naming section."
-            grep -qiE 'manifold-review|required check|ci checks' CLAUDE.md || echo "::warning title=doctrine P1.1::CLAUDE.md does not name its required CI checks."
-          fi
-
-          # P1.2 — orphan test corpus: pgTAP files with no workflow that runs them.
-          if ls supabase/tests/*.sql >/dev/null 2>&1; then
-            if ! grep -rqiE 'pgtap|run-pgtap' .github/workflows/ 2>/dev/null; then
-              echo "::warning title=doctrine P1.2::supabase/tests/*.sql exist but no workflow runs pgTAP — an orphan test corpus is a fidelity hole (Forum 0db70efc)."
-            fi
-          fi
-
-          # P1.4 — stub markers on ADDED lines (PR diffs only; fail-open when the
-          # base isn't fetchable). High-signal markers only — calibrated to avoid
-          # false-positives on legit strings (so no 'placeholder'/'coming soon').
-          if [ -n "${BASE_REF:-}" ] && git fetch origin "$BASE_REF" --depth=1 >/dev/null 2>&1; then
-            added="$(git diff FETCH_HEAD HEAD --unified=0 -- '*.ts' '*.tsx' '*.js' '*.py' '*.sh' '*.sql' 2>/dev/null \
-              | grep -E '^\+[^+]' \
-              | grep -vE '(test|spec|__tests__|_test\.)' \
-              | grep -nE '\b(TODO|FIXME|XXX|STUB|HACK|not[ -]?implemented)\b' || true)"
-            if [ -n "$added" ]; then
-              count="$(printf '%s\n' "$added" | wc -l | tr -d ' ')"
-              echo "::warning title=doctrine P1.4::${count} added line(s) carry stub/deferred-work markers (TODO/FIXME/STUB/...). Shipped-as-done must not contain deferred work (Forum 0db70efc):"
-              printf '%s\n' "$added" | head -10
-            fi
-          fi
-          exit 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
