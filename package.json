@@ -19,19 +19,14 @@
     "test": "vitest run src"
   },
   "peerDependencies": {
-    "@axe-core/playwright": ">=4.9",
     "@playwright/test": ">=1.40"
   },
   "peerDependenciesMeta": {
-    "@axe-core/playwright": {
-      "optional": true
-    },
     "@playwright/test": {
       "optional": true
     }
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.11.0",
     "@eslint/js": "^9.13.0",
     "@playwright/test": "^1.48.0",
     "@types/node": "^20.16.0",

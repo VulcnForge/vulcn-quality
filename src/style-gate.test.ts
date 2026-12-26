@@ -90,7 +90,8 @@ describe("eslint.config.js at the presets' defaults", () => {
   });
 });
 
-describe("manifold-eval format step (executed)", () => {
+// Each case builds real clones, which a loaded machine takes seconds over.
+describe("manifold-eval format step (executed)", { timeout: 30_000 }, () => {
   const body = stepRunBody(FORMAT_STEP);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "style-gate-"));
   afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -113,8 +114,9 @@ describe("manifold-eval format step (executed)", () => {
     }
   };
 
-  // A stub `deno` that logs each argument on its own line, prints nothing,
-  // and exits 1 when any file it is handed contains UNFORMATTED.
+  // A stub `deno` that logs each argument on its own line, prints nothing
+  // (or, with STUB_ECHO set, its arguments, as the real one prints a name), and
+  // exits 1 when any file it is handed contains UNFORMATTED.
   const stubDir = path.join(tmp, "bin");
   fs.mkdirSync(stubDir);
   fs.writeFileSync(
@@ -122,6 +124,7 @@ describe("manifold-eval format step (executed)", () => {
     [
       "#!/usr/bin/env bash",
       'printf "%s\\n" "$@" >> "$STUB_LOG"',
+      'if [ -n "${STUB_ECHO:-}" ]; then printf "%s\\n" "$@"; fi',
       'for a in "$@"; do',
       '  if [ -f "$a" ] && grep -q UNFORMATTED "$a"; then exit 1; fi',
       "done",
@@ -132,12 +135,8 @@ describe("manifold-eval format step (executed)", () => {
   );
 
   let n = 0;
-  /** A clone whose origin/main holds `base` and whose HEAD adds `head`. */
-  function run(
-    base: Record<string, string>,
-    head: Record<string, string>,
-    baseRef = "main",
-  ) {
+  /** A clone whose origin/main holds `base`. */
+  function cloneOf(base: Record<string, string>) {
     const dir = path.join(tmp, `case-${n++}`);
     const origin = `${dir}-origin`;
     fs.mkdirSync(origin, { recursive: true });
@@ -146,9 +145,11 @@ describe("manifold-eval format step (executed)", () => {
     git(origin, "add", "-A");
     git(origin, "commit", "-q", "-m", "base");
     git(tmp, "clone", "-q", origin, dir);
-    write(dir, head);
-    git(dir, "add", "-A");
-    git(dir, "commit", "-q", "-m", "head");
+    return { dir, origin };
+  }
+
+  /** The step body run in `dir`. */
+  function execute(dir: string, baseRef = "main", stubEcho = "") {
     const log = path.join(dir, ".stub-log");
     fs.writeFileSync(log, "");
     const r = spawnSync("bash", ["-c", body], {
@@ -157,6 +158,7 @@ describe("manifold-eval format step (executed)", () => {
         PATH: `${stubDir}:${process.env.PATH ?? ""}`,
         BASE_REF: baseRef,
         STUB_LOG: log,
+        STUB_ECHO: stubEcho,
       },
       encoding: "utf8",
     });
@@ -166,6 +168,43 @@ describe("manifold-eval format step (executed)", () => {
       args: fs.readFileSync(log, "utf8").split("\n").filter(Boolean),
     };
   }
+
+  /** The step run on a clone of `base` whose HEAD adds `head`. */
+  function run(
+    base: Record<string, string>,
+    head: Record<string, string>,
+    baseRef = "main",
+    stubEcho = "",
+  ) {
+    const { dir } = cloneOf(base);
+    write(dir, head);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "head");
+    return execute(dir, baseRef, stubEcho);
+  }
+
+  /** A clone of `base` whose HEAD merges a branch that adds `head`. */
+  function mergeOf(base: Record<string, string>, head: Record<string, string>) {
+    const { dir, origin } = cloneOf(base);
+    git(dir, "checkout", "-q", "-b", "change");
+    write(dir, head);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "head");
+    git(dir, "checkout", "-q", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "merge", "change");
+    return { dir, origin };
+  }
+
+  /** A clone of `dir`'s HEAD that holds only `depth` levels of history. */
+  function shallow(dir: string, depth: number) {
+    const to = `${dir}-depth-${depth}`;
+    git(tmp, "clone", "-q", `--depth=${depth}`, `file://${dir}`, to);
+    return to;
+  }
+
+  /** The lines the runner would read as a workflow command. */
+  const commands = (output: string) =>
+    output.split(/[\r\n]+/).filter((l) => /^\s*::|##\[/.test(l));
 
   it("the step body is extracted", () => {
     expect(body.length).toBeGreaterThan(0);
@@ -204,5 +243,72 @@ describe("manifold-eval format step (executed)", () => {
     const r = run({}, { "src/new.ts": "export {};\n" }, "no-such-branch");
     expect(r.status).not.toBe(0);
     expect(r.args).toEqual([]);
+  });
+
+  it("a file the base edits after the merge commit was built is not passed", () => {
+    const { dir, origin } = mergeOf(
+      { "src/base-only.ts": "export {};\n" },
+      { "src/new.ts": "export {};\n" },
+    );
+    write(origin, { "src/base-only.ts": "export const later = 1;\n" });
+    git(origin, "commit", "-q", "-a", "-m", "base moves");
+    const r = execute(dir);
+    expect(r.status).toBe(0);
+    expect(r.args).toContain("src/new.ts");
+    expect(r.args).not.toContain("src/base-only.ts");
+  });
+
+  it("fails closed when a merge checkout is too shallow to show its first parent", () => {
+    const { dir } = mergeOf({}, { "src/bad.ts": "// UNFORMATTED\n" });
+    const r = execute(shallow(dir, 1));
+    expect(r.status).not.toBe(0);
+    expect(r.output).toContain("cannot read the merge commit's first parent");
+  });
+
+  it("names its base, and the workflow's own depth reaches the first parent", () => {
+    const depth = Number(/^\s+fetch-depth: (\d+)$/m.exec(WORKFLOW)?.[1]);
+    const { dir } = mergeOf({}, { "src/new.ts": "export {};\n" });
+    const merged = execute(shallow(dir, depth));
+    expect(merged.status).toBe(0);
+    expect(merged.args).toContain("src/new.ts");
+    expect(merged.output).toMatch(
+      /base: [0-9a-f]{40} \(first parent of the merge commit\)/,
+    );
+    const plain = run({}, { "src/new.ts": "export {};\n" });
+    expect(plain.output).toMatch(/base: [0-9a-f]{40} \(fetched tip of main\)/);
+  });
+
+  it("escapes a hostile file name in its annotation", () => {
+    const r = run({}, {
+      "src/a%b,c:d\n::add-mask::e.ts": "// UNFORMATTED\n",
+    });
+    expect(r.status).not.toBe(0);
+    const lines = r.output.split("\n").filter((l) => l.startsWith("::"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(
+      "::error file=src/a%25b%2Cc%3Ad%0A%3A%3Aadd-mask%3A%3Ae.ts::",
+    );
+  });
+
+  it("prints no command for a formatted file with a hostile name", () => {
+    const r = run({}, {
+      "src/a\n::add-mask::b.ts": "export {};\n",
+      "src/c##[add-mask]d.ts": "export {};\n",
+    });
+    expect(r.status).toBe(0);
+    expect(r.output).toContain("ok: src/a%0A::add-mask::b.ts");
+    expect(commands(r.output)).toEqual([]);
+  });
+
+  it("defuses a hostile name that deno itself prints", () => {
+    const files = {
+      "src/a\n::add-mask::b.ts": "export {};\n",
+      "src/c\r::add-mask::d.ts": "export {};\n",
+      "src/e##[add-mask]f.ts": "export {};\n",
+    };
+    const r = run({}, files, "main", "1");
+    expect(r.status).toBe(0);
+    expect(r.output).toContain("| ::add-mask::b.ts");
+    expect(commands(r.output)).toEqual([]);
   });
 });
