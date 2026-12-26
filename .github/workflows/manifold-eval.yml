@@ -188,7 +188,7 @@ jobs:
 
           # The raw commit names its parents even where a shallow checkout
           # does not hold them.
-          parents=($(git cat-file commit HEAD | awk '/^$/ { body = 1 } !body && $1 == "parent" { print $2 }'))
+          read -r -a parents <<< "$(git cat-file commit HEAD | awk '/^$/ { body = 1 } !body && $1 == "parent" { printf "%s ", $2 }')"
           if [ "${#parents[@]}" -gt 1 ]; then
             base="${parents[0]}"
             if ! git cat-file -e "${base}^{commit}"; then
