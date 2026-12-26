@@ -90,7 +90,8 @@ describe("eslint.config.js at the presets' defaults", () => {
   });
 });
 
-describe("manifold-eval format step (executed)", () => {
+// Each case builds real clones, which a loaded machine takes seconds over.
+describe("manifold-eval format step (executed)", { timeout: 30_000 }, () => {
   const body = stepRunBody(FORMAT_STEP);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "style-gate-"));
   afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
