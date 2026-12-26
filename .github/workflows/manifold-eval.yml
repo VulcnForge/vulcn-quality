@@ -56,9 +56,13 @@
 #      Deno` + `Format check (deno fmt, changed TS/JS files)` (VLCN-3626, pick
 #      824: each language's published formatter at default settings, checked
 #      on every change). It runs `deno fmt --check --no-config` on only the
-#      TypeScript and JavaScript files the change adds or edits, and fails
-#      closed when the base ref cannot be fetched. Guarded by
-#      src/style-gate.test.ts.
+#      TypeScript and JavaScript files the change adds or edits. On a merge
+#      checkout (what a pull_request run gets) it diffs against the merge
+#      commit's first parent, so what the base branch gains later is not read.
+#      On a checkout that is not a merge commit it diffs against the fetched
+#      base tip, two-dot, which also lists files changed only on the base since
+#      the fork point. It fails closed when that base cannot be read. Guarded
+#      by src/style-gate.test.ts.
 #   4. The shared action's `Doctrine fidelity checks (warn-tier)` step is not
 #      copied: its findings are advice and refuse nothing (VLCN-4040).
 #   `shell: bash` is set explicitly on every run step BECAUSE that is what the
@@ -93,6 +97,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The merge commit and its parents: the format check diffs against
+          # the first parent.
+          fetch-depth: 2
 
       # Branch classes (copied verbatim from the shared action's `shape` step):
       #   1. WO    — WO-YYYY-MM-DD-NNN/<kebab-slug>              → pass
@@ -151,7 +159,9 @@ jobs:
 
       # Deno's formatter at default settings on the TypeScript and JavaScript
       # files this change adds or edits, and no other file (VLCN-3626). Fails
-      # closed when the base ref cannot be fetched.
+      # closed when the base cannot be read. A file name is the change's own
+      # text, and the runner reads `::` at the start of a line and `##[` anywhere
+      # in it as a command, so no name is printed raw, by the step or by deno.
       - name: Format check (deno fmt, changed TS/JS files)
         shell: bash
         env:
@@ -159,13 +169,44 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "${BASE_REF:-}" ] || ! git fetch --no-tags --depth=1 origin "$BASE_REF"; then
-            echo "::error title=format check::cannot fetch base ref '${BASE_REF:-<empty>}'; failing closed."
-            exit 1
+          # GitHub's own escaping (actions/toolkit, core/src/command.ts).
+          escape_data() {
+            local v="$1"
+            v="${v//\%/%25}"
+            v="${v//$'\r'/%0D}"
+            v="${v//$'\n'/%0A}"
+            printf '%s' "$v"
+          }
+          escape_property() {
+            local v
+            v="$(escape_data "$1")"
+            v="${v//:/%3A}"
+            v="${v//,/%2C}"
+            printf '%s' "$v"
+          }
+          defuse() { tr '\r' '\n' | sed -e 's/^/| /' -e 's/##\[/## [/g'; }
+
+          # The raw commit names its parents even where a shallow checkout
+          # does not hold them.
+          parents=($(git cat-file commit HEAD | awk '/^$/ { body = 1 } !body && $1 == "parent" { print $2 }'))
+          if [ "${#parents[@]}" -gt 1 ]; then
+            base="${parents[0]}"
+            if ! git cat-file -e "${base}^{commit}"; then
+              echo "::error title=format check::cannot read the merge commit's first parent ${base}; failing closed."
+              exit 1
+            fi
+            echo "[format check] base: ${base} (first parent of the merge commit)"
+          else
+            if [ -z "${BASE_REF:-}" ] || ! git fetch --no-tags --depth=1 origin "$BASE_REF"; then
+              echo "::error title=format check::cannot fetch base ref '${BASE_REF:-<empty>}'; failing closed."
+              exit 1
+            fi
+            base="$(git rev-parse FETCH_HEAD)"
+            echo "[format check] base: ${base} (fetched tip of ${BASE_REF})"
           fi
 
           list="$(mktemp)"
-          git diff --name-only --diff-filter=AM -z FETCH_HEAD HEAD > "$list"
+          git diff --name-only --diff-filter=AM -z "$base" HEAD > "$list"
           files=()
           while IFS= read -r -d '' f; do
             case "$f" in
@@ -180,10 +221,11 @@ jobs:
 
           failed=0
           for f in "${files[@]}"; do
-            if deno fmt --check --no-config -- "$f"; then
-              echo "[format check] ok: $f"
+            name="$(escape_data "$f")"
+            if deno fmt --check --no-config -- "$f" 2>&1 | defuse; then
+              echo "[format check] ok: $name" | defuse
             else
-              echo "::error file=${f}::deno fmt would rewrite ${f}; run \`deno fmt --no-config ${f}\`."
+              echo "::error file=$(escape_property "$f")::deno fmt would rewrite ${name}; run \`deno fmt --no-config ${name}\`."
               failed=1
             fi
           done

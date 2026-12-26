@@ -198,6 +198,11 @@ A product with a runner of its own names it, as JSON, in `with: runs_on:`, for
 example `'["self-hosted", "my-label"]'`. Without it the job runs on
 `ubuntu-24.04` at GitHub.
 
+**A product that names its own runner answers for what is left on it.** The job
+checks out the pull request's own code and runs it there. A runner that lives on
+from job to job can carry what one pull request changed into the next job. The
+runner therefore starts empty for each job, or it serves one repository.
+
 Its part of the settings file:
 
 ```yaml
