@@ -1,0 +1,62 @@
+# Places that hide a failure. hidden-errors.sh runs these rules on the files a
+# change adds or edits, and refuses only what the base does not hold.
+#
+# A place passes when a comment inside it or on its line gives the reason, in 15
+# characters or more:   harmless: <reason>
+#
+# The rules match text (`languages: [regex]`), since Semgrep's parsers drop the
+# comments that carry the reason. A comment line is not read; a place quoted in
+# a string or in a comment after code is, so that no text can shield real code.
+rules:
+  - id: empty-catch
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This catch hides a failure. Handle the error, rethrow it or log it, or
+      write why it can be ignored in a comment here: "harmless: <reason>".
+    paths: &script
+      include: ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]
+    patterns:
+      # The first two lines define: blank space and comments; balanced brackets.
+      - pattern-regex: >-
+          (?mx)(?(DEFINE)(?<gap>(?:\s++|//[^\n]*|/\*(?s:.*?)\*/)*+)
+          (?<args>\((?:[^()]|(?&args))*+\)))
+          ^[\ \t]*(?://[^\n]*|/\*(?s:.*?)\*/)(*SKIP)(*F)
+          |\}(?&gap)\Kcatch\b(?&gap)(?:(?&args)(?&gap))?\{(?&gap)\}
+      - &script-reason
+        pattern-not-regex: >-
+          (?mx)(?:^[^\n]*?(?://|/\*)[^\n]*?|^[\ \t]*\*[^\n]*?|/\*(?s:(?!\*/).)*?)
+          \bharmless:\ +(?!\*/)\S(?:(?!\*/)[^\n]){13,}(?!\*/)\S[^\n]*$
+
+  - id: empty-catch-handler
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This .catch handler hides a failure. Handle the error, rethrow it or log
+      it, or write why it can be ignored in a comment here: "harmless: <reason>".
+    paths: *script
+    patterns:
+      - pattern-regex: >-
+          (?mx)(?(DEFINE)(?<gap>(?:\s++|//[^\n]*|/\*(?s:.*?)\*/)*+)
+          (?<args>\((?:[^()]|(?&args))*+\)))
+          ^[\ \t]*(?://[^\n]*|/\*(?s:.*?)\*/)(*SKIP)(*F)
+          |\.(?&gap)catch(?&gap)(?:<[^()]*>(?&gap))?\((?&gap)(?:async\b(?&gap))?
+          (?:function\b[\s*]*[\w$]*(?&gap)(?&args)(?&gap)(?::[^={}]*)?
+          |(?:(?&args)(?&gap)(?::[^={}]*)?|[\w$]+(?&gap))=>(?&gap))
+          \{(?&gap)\}
+      - *script-reason
+
+  - id: ignored-exit-code
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This command's failure is hidden. Let it stop the script or handle it, or
+      write why it can be ignored in a comment on this line: "harmless: <reason>".
+    paths:
+      exclude: ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]
+    patterns:
+      - pattern-regex: >-
+          (?mx)^[\ \t]*\#[^\n]*(*SKIP)(*F)
+          |\|\|(?:\s++|\\\r?\n)*+(?:true|:)(?=[\ \t]*(?:\r?$|[;)]|[\ \t]\#))
+      - pattern-not-regex: >-
+          (?mx)^[^\n]*?[\s;)]\#[^\n]*?\bharmless:\ +\S[^\n]{13,}\S[^\n]*$
