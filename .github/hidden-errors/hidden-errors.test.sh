@@ -103,11 +103,26 @@ for i in $(seq "$n"); do says "form$i."; done
 says build/ignored.sh
 says "|     tool"
 
+# A `/*` in a string or a regex literal starts no comment: a reason after it
+# passes its own place only.
+git checkout -q --detach "$base"
+glob='const include = ["src/**/*.ts"];'
+put glob.ts "$glob\ntry { f(); } catch {}\ng().catch(() => {});\nh().catch(() => {}); // harmless: $r15"
+commit glob
+expect 1 "places between a glob and a reason"
+says "2┆ try"
+says "3┆ g()"
+git checkout -q --detach "$base"
+put regex.ts 'const re = /\\/*$/;\ntry { f(); } catch {}\n// harmless: '"$r15"
+commit regex
+expect 1 "a place between a regex literal and a reason"
+
 # Honest code that looks close to a place.
 git checkout -q --detach "$base"
 put a.ts "try { f(); } catch (e) { g(e); }\n// try {} catch {}\n/*\n * p.catch(() => {})\n */"
 put b.ts "p.catch(() => null);\np.catch((e) => { g(e); });\np.catch(() => ({}));\nconst a = b || true;"
 put c.ts "try { f(); } catch {\n  /*\n    harmless: $r15\n  */\n}"
+put d.ts "$glob\ntry { f(); } catch {\n  // harmless: $r15\n}\ng().catch(() => {\n  /*\n    harmless: $r15\n  */\n});"
 put a.sh "# make || true\nmake || truely\nmake || exit 1\ntrue"
 put notes.md "make || true"
 put config/a.yml "run: make || true"

@@ -17,15 +17,19 @@ rules:
     paths: &script
       include: ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]
     patterns:
-      # The first two lines define: blank space and comments; balanced brackets.
+      # The first lines define: blank space and comments; a reason in a block
+      # comment, which ends the gap, so that the place does not match; balanced
+      # brackets. The pattern below reads a reason on a line of the place only:
+      # a `/*` in a string must not reach a reason on a later line.
       - pattern-regex: >-
-          (?mx)(?(DEFINE)(?<gap>(?:\s++|//[^\n]*|/\*(?s:.*?)\*/)*+)
+          (?mx)(?(DEFINE)(?<gap>(?:\s++|//[^\n]*|/\*(?!(?&why))(?s:.*?)\*/)*+)
+          (?<why>(?s:(?!\*/).)*?\bharmless:\ +(?!\*/)\S(?:(?!\*/)[^\n]){13,}(?!\*/)\S)
           (?<args>\((?:[^()]|(?&args))*+\)))
           ^[\ \t]*(?://[^\n]*|/\*(?s:.*?)\*/)(*SKIP)(*F)
           |\}(?&gap)\Kcatch\b(?&gap)(?:(?&args)(?&gap))?\{(?&gap)\}
       - &script-reason
         pattern-not-regex: >-
-          (?mx)(?:^[^\n]*?(?://|/\*)[^\n]*?|^[\ \t]*\*[^\n]*?|/\*(?s:(?!\*/).)*?)
+          (?mx)(?:^[^\n]*?(?://|/\*)[^\n]*?|^[\ \t]*\*[^\n]*?)
           \bharmless:\ +(?!\*/)\S(?:(?!\*/)[^\n]){13,}(?!\*/)\S[^\n]*$
 
   - id: empty-catch-handler
@@ -37,7 +41,8 @@ rules:
     paths: *script
     patterns:
       - pattern-regex: >-
-          (?mx)(?(DEFINE)(?<gap>(?:\s++|//[^\n]*|/\*(?s:.*?)\*/)*+)
+          (?mx)(?(DEFINE)(?<gap>(?:\s++|//[^\n]*|/\*(?!(?&why))(?s:.*?)\*/)*+)
+          (?<why>(?s:(?!\*/).)*?\bharmless:\ +(?!\*/)\S(?:(?!\*/)[^\n]){13,}(?!\*/)\S)
           (?<args>\((?:[^()]|(?&args))*+\)))
           ^[\ \t]*(?://[^\n]*|/\*(?s:.*?)\*/)(*SKIP)(*F)
           |\.(?&gap)catch(?&gap)(?:<[^()]*>(?&gap))?\((?&gap)(?:async\b(?&gap))?
