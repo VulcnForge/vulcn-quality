@@ -65,6 +65,9 @@
 #      by src/style-gate.test.ts.
 #   4. The shared action's `Doctrine fidelity checks (warn-tier)` step is not
 #      copied: its findings are advice and refuse nothing (VLCN-4040).
+#   5. LOCAL ADDITION: `No new place hides a failure` runs the check of
+#      .github/hidden-errors on the files the change adds or edits, after the
+#      check's own self-test. Guarded by src/hidden-errors-gate.test.ts.
 #   `shell: bash` is set explicitly on every run step BECAUSE that is what the
 #   composite action gets (`bash --noprofile --norc -eo pipefail {0}`). Omitting
 #   it would silently downgrade to `bash -e {0}` with no pipefail and change the
@@ -230,6 +233,30 @@ jobs:
             fi
           done
           exit "$failed"
+
+      # Refuses a change that adds an empty catch, a .catch handler that does
+      # nothing, or a command whose failure is ignored, with no stated reason.
+      # .github/hidden-errors/rules.yml says how to state one. Fails closed when
+      # the base, Semgrep or the rules cannot be read.
+      - name: No new place hides a failure
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The raw commit names its parents even where a shallow checkout
+          # does not hold them.
+          read -r -a parents <<< "$(git cat-file commit HEAD | awk '/^$/ { body = 1 } !body && $1 == "parent" { printf "%s ", $2 }')"
+          if [ "${#parents[@]}" -lt 2 ]; then
+            echo "::error title=hidden errors::HEAD is not a merge commit, so the base is not known; failing closed."
+            exit 1
+          fi
+          base="${parents[0]}"
+          if ! git cat-file -e "${base}^{commit}"; then
+            echo "::error title=hidden errors::cannot read the merge commit's first parent ${base}; failing closed."
+            exit 1
+          fi
+          bash .github/hidden-errors/hidden-errors.test.sh
+          bash .github/hidden-errors/hidden-errors.sh --base "$base"
 
       # Node gate — the shared action's node profile with this repo's commands
       # substituted for its inputs. Sequential and fail-fast under `set -euo

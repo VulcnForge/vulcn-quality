@@ -126,7 +126,11 @@ authority is `gh api .../branches/main/protection`):
   `npm test`, plus a local format step: `deno fmt --check --no-config` (Deno's
   formatter at defaults) on the TypeScript and JavaScript files a change adds or
   edits, at Deno 2.8.2 copied by hand from the fleet manifest in vulcn-manifold
-  (VLCN-3626). Fast and browser-free by design. The copy drifts from upstream by
+  (VLCN-3626). The job also refuses a change that adds a new place which hides
+  a failure (an empty `catch`, a `.catch` handler that does nothing, a command
+  ending in `|| true` or `|| :`), by the check in `.github/hidden-errors`, unless
+  a comment there gives the reason as `harmless: <reason>` (15 characters or
+  more). Fast and browser-free by design. The copy drifts from upstream by
   design — read the header comment in the workflow before changing it, and do
   NOT re-point it at the private action.
 - **`manifold-review`** — NOT a workflow in this repo; posted to the PR head SHA
